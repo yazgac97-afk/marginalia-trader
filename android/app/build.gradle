@@ -38,7 +38,7 @@ android {
     buildTypes {
         release {
             // with the repository's signing key when it is set; otherwise the Android debug key, so the APK still installs
-            signingConfig (file('marginalia.keystore').exists() && System.getenv('MARGINALIA_STORE_PASSWORD')) ? signingConfigs.release : signingConfigs.debug
+            if (file('marginalia.keystore').exists() && System.getenv('MARGINALIA_STORE_PASSWORD')) { signingConfig signingConfigs.release } else { signingConfig signingConfigs.debug }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
