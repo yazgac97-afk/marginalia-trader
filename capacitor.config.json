@@ -1,0 +1,7 @@
+{
+  "appId": "com.eray.marginalia",
+  "appName": "Marginalia",
+  "webDir": "dist",
+  "android": { "allowMixedContent": false, "backgroundColor": "#f4ecd8" },
+  "plugins": { "CapacitorHttp": { "enabled": false } }
+}

@@ -1,0 +1,106 @@
+name: Build Marginalia Trader
+
+# Tradermath Course: the Marginalia app with its own id, name, green logo and data folder, plus live simulators
+# inside Tradermath workbook PDFs. Built only from the tradermath-course branch; Marginalia's own builds and
+# releases (main) are not touched.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build Marginalia Trader for Windows (installer, portable exe, zip)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -e
+          npm ci
+          VITE_EDITION=tradermath npx vite build
+          npx electron-builder --win --x64 --publish never \
+            -c.appId=com.eray.tradermath.course -c.productName="Marginalia Trader" \
+            -c.extraMetadata.productName="Marginalia Trader" -c.extraMetadata.edition=tradermath \
+            -c.directories.output=release-tradermath -c.win.icon=build/icon-tradermath.ico \
+            -c.nsis.installerIcon=build/icon-tradermath.ico -c.nsis.uninstallerIcon=build/icon-tradermath.ico -c.nsis.shortcutName="Marginalia Trader" \
+            '-c.nsis.artifactName=Marginalia-Trader-Setup.${ext}' '-c.portable.artifactName=Marginalia-Trader-Portable.${ext}' || { echo "::error::electron-builder (Tradermath Course) failed"; exit 1; }
+          ls -la release-tradermath
+          mv release-tradermath/win-unpacked "Marginalia Trader"
+          7z a -tzip -mx=9 Marginalia-Trader-Windows.zip "Marginalia Trader" > /dev/null
+          cp release-tradermath/Marginalia-Trader-Setup.exe release-tradermath/Marginalia-Trader-Portable.exe .
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          VER=$(date -u +%Y.%m.%d)-${{ github.run_number }}
+          BASE=$(node -p "require('./package.json').version")
+          gh release delete latest --repo "$REPO" --yes --cleanup-tag || true
+          gh release create latest Marginalia-Trader-Setup.exe Marginalia-Trader-Portable.exe Marginalia-Trader-Windows.zip --repo "$REPO" \
+            --target "${{ github.sha }}" --latest \
+            --title "Marginalia Trader — latest ($VER)" \
+            --notes "Marginalia Trader (eski adı Tradermath Course; Marginalia $BASE tabanlı, turuncu logo). Telefon: Marginalia-Trader.apk (birkaç dakika sonra eklenir; Marginalia ve Marginalia OneNote ile yan yana kurulur). Windows: Marginalia-Trader-Setup.exe (kurulum) veya Marginalia-Trader-Portable.exe (kurulumsuz). Marginalia'nın yanına ayrı uygulama olarak kurulur, kendi veri klasörü vardır. Tradermath workbook PDF'lerindeki her simülatör kutusunda ▶ Run live düğmesi canlı simülatörü açar. Build $VER"
+
+  android:
+    # Marginalia Trader for Android: its own app id (….trader), name and orange icon, so it installs next to
+    # Marginalia and Marginalia OneNote. Runs after the Windows job has created the release, then adds the APK to it.
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - id: java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - id: sdk
+        name: Android SDK (preinstalled on GitHub runners)
+        run: |
+          test -d "$ANDROID_HOME" || { echo "::error::No Android SDK on the runner"; exit 1; }
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+      - id: web
+        name: Build the Marginalia Trader web app
+        run: |
+          set -o pipefail
+          ( npm ci && VITE_EDITION=tradermath npx vite build && npx cap sync android ) 2>&1 | tee web.log || { tail -n 25 web.log | sed 's/^/::error::/'; exit 1; }
+      - id: sign
+        name: Signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.MARGINALIA_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::warning::No MARGINALIA_KEYSTORE_B64 / MARGINALIA_STORE_PASSWORD secrets: the APK is signed with a debug key (installs fine; to update, uninstall first). Add the two secrets to sign every build with the same key."; exit 0; fi
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > android/app/marginalia.keystore
+      - id: apk
+        name: Build APK
+        working-directory: android
+        env:
+          MARGINALIA_STORE_PASSWORD: ${{ secrets.MARGINALIA_STORE_PASSWORD }}
+          MARGINALIA_KEY_PASSWORD: ${{ secrets.MARGINALIA_STORE_PASSWORD }}
+          MARGINALIA_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleTraderRelease --no-daemon --console=plain > ../gradle.log 2>&1 || { grep -E "error|Error|FAILURE|What went wrong|> " ../gradle.log | tail -n 30 | sed 's/^/::error::/'; exit 1; }
+          cp app/build/outputs/apk/trader/release/app-trader-release.apk ../Marginalia-Trader.apk
+      - name: Which step failed
+        if: failure()
+        run: echo "::error::steps — java=${{ steps.java.outcome }} sdk=${{ steps.sdk.outcome }} web=${{ steps.web.outcome }} sign=${{ steps.sign.outcome }} apk=${{ steps.apk.outcome }}"
+      - name: Add the APK to the "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload latest Marginalia-Trader.apk --repo "${{ github.repository }}" --clobber

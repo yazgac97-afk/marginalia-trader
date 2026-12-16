@@ -1,0 +1,16 @@
+node_modules/
+dist/
+release/
+build/*
+!build/icon.ico
+!build/icon.png
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/capacitor-cordova-android-plugins/build/
+*.keystore
+*.jks
+.env
+!build/icon-onenote.ico
+!build/icon-onenote.png
