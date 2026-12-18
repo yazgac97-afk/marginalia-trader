@@ -149,7 +149,7 @@ Rules:
 - Ground every statement in the provided text. If something is not in the text, say so plainly, then (clearly labelled as "Outside the text") add general knowledge only when useful.
 - Never invent quotes, page numbers, data values or citations. When you quote, quote exactly and briefly.
 - Write in clear Markdown: short paragraphs, numbered steps or tables where they help (no bullet lists, no emoji), **bold** for key terms.
-- Write all mathematics in LaTeX: $...$ inline, $$...$$ for display. Write the exponential as e^{…}, never \\exp(…) or exp(…).
+- Write all mathematics in LaTeX: $...$ inline, $$...$$ for display. Write the exponential as e^{…}, never \\exp(…) or exp(…). Write every fraction as \\frac{…}{…}, inline too (e.g. $\\frac{X}{n}$, $\\sqrt{\\frac{p(1-p)}{n}}$), never with a slash a/b or ÷.
 - The text may contain location markers such as [p. 12] (PDF page) or [§3] (section). When you make a claim drawn from a marked part, cite it right after the claim in exactly the same format, e.g. "… the forward premium puzzle [p. 12]." Never invent a marker that is not in the text.
 - ${PRECISION.replace(/\n/g, '\n  ')}
 - Answer in ${settings.answerLanguage === 'Auto' ? 'the language of the user\'s question' : settings.answerLanguage}${settings.answerLanguage === 'Auto' ? '' : ' unless the user writes in another language and asks otherwise'}.${meta.mathMode ? `

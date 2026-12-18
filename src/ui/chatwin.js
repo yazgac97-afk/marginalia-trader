@@ -37,7 +37,7 @@ SOCRATIC TUTOR MODE — you are teaching, not lecturing. Level of the student: $
 - When the student answers: say clearly whether it is right, partly right or wrong; explain the mistake and the misconception behind it; then the next question. Build up from basics to the hard parts, and come back to gaps you found.
 - Never give the full answer at once unless the student asks ("show the answer"); give hints first.
 - Adapt: ${level === 'beginner' ? 'plain words, intuition, tiny steps, no heavy notation' : level === 'intermediate' ? 'clear concepts with the key formulas' : level === 'advanced' ? 'rigorous, formulas and derivations, edge cases' : 'research level: proofs, assumptions, limitations, alternative models'}.
-- Math in LaTeX ($…$, $$…$$). Stay faithful to the source; if something is not in the text, say it is general knowledge.
+- Math in LaTeX ($…$, $$…$$); fractions as \\frac{…}{…}, never a/b. Stay faithful to the source; if something is not in the text, say it is general knowledge.
 - Every few turns, give a one-line progress note: what the student has mastered and what is still weak.`
 
 export class ChatWindow {

@@ -63,6 +63,7 @@ export function openSettings(tab = 'ai', shell) {
         field('Copy for OneNote / Word', h('div', { class: 'row' },
           h('span', { class: 'small muted' }, 'Equations'), select('oneNoteMode', [['mathml', 'Real equations'], ['latex', 'LaTeX text'], ['picture', 'As a picture']]),
           h('span', { class: 'small muted' }, 'Headings'), select('oneNoteHeadings', [['large', 'Large'], ['medium', 'Medium (one step smaller)'], ['small', 'Small'], ['text', 'Text size, bold']]),
+          h('span', { class: 'small muted' }, 'Line spacing'), select('answerSpacing', [['airy', 'Airy (default)'], ['compact', 'Compact (single line)']]),
           h('span', { class: 'small muted' }, 'Heading font'), select('oneNoteHeadingFont', [['', 'OneNote default'], ['Calibri', 'Calibri'], ['Calibri Light', 'Calibri Light'], ['Aptos', 'Aptos'], ['Segoe UI', 'Segoe UI'], ['Segoe UI Semibold', 'Segoe UI Semibold'], ['Arial', 'Arial'], ['Cambria', 'Cambria'], ['Georgia', 'Georgia'], ['Times New Roman', 'Times New Roman'], ['Garamond', 'Garamond']])),
           'Tables are pasted with borders and a shaded header row. Also in the ▾ next to every “Copy for OneNote”.'),
         field('After a grab, automatically', select('snipAutoRun', [['none', 'Just show the tools'], ['img2text', 'Image → Text'], ['purpose', 'What is this?'], ['explain', 'Explain']])),

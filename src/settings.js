@@ -60,6 +60,7 @@ const defaults = {
   snipShape: 'box',
   answerLength: 'medium',    // short | medium | long — default length of AI answers
   oneNoteHeadings: 'medium', // 8.8.3: large | medium | small | text — heading size in OneNote / Word copies
+  answerSpacing: 'airy', // 8.11.0: airy (default) | compact — line spacing of answers in the app and in OneNote / Word copies
   oneNoteHeadingFont: '', // 8.10.2: font of the headings in OneNote / Word copies ('' = OneNote's own)
   oneNoteMode: 'mathml',     // mathml | latex | picture — how 'Copy for OneNote' puts math on the clipboard          // box | free — shape drawn when grabbing
   snipHotkey: true,          // desktop: Ctrl+Shift+Space grabs any area of the screen

@@ -1,6 +1,7 @@
 // Right-click menu for selected text, anywhere in the app (book pages, AI answers, notes, floating windows),
 // plus the Android text-selection menu bridge ("Ask AI" / "Explain" added natively in MainActivity).
 import { h, icon, toast } from './dom.js'
+import { selectionTarget } from './answeredit.js'
 import { QUICK, openChatWindow } from './chatwin.js'
 import { copyText, readClipboardText } from './clip.js'
 import { settings } from '../settings.js'
@@ -167,7 +168,7 @@ function selectionInAnswer(doc) {
   const host = node?.closest?.(ANSWER_SEL)
   if (!host || node.closest('textarea, input, [contenteditable="true"], .ctx-menu, .sel-bubble')) return null
   const r = sel.getRangeAt(0).getBoundingClientRect()
-  return { text, host, rect: r }
+  return { text, host, rect: r, target: selectionTarget(sel) }
 }
 function showBubble(doc, info) {
   hideBubble()
@@ -191,6 +192,16 @@ function showBubble(doc, info) {
     b('Cards', 'cards', () => { hideBubble(); makeCards({ text: info.text, context, book: provider().book?.() || null, source }) }),
     b('Copy', 'copy', () => { hideBubble(); copyText(info.text, 'Copied') }),
     b('', 'more', () => { const r = info.rect; hideBubble(); showContextMenu({ x: r.left, y: r.bottom + 6, doc, text: info.text, source, context, chat: chatEl || null }) }, 'icon-only'))
+  // 8.11.0: add the AI's reply INSIDE this answer, right under the selected part
+  if (info.target) {
+    const { api, i } = info.target
+    const add = (task, q) => { hideBubble(); doc.getSelection()?.removeAllRanges(); api.add(i, task, info.text, q) }
+    const ask = h('input', { class: 'sb-ask', placeholder: 'Ask about this — answer goes inside…', onpointerdown: e => e.stopPropagation(), onkeydown: e => { e.stopPropagation(); if (e.key === 'Enter' && ask.value.trim()) add(null, ask.value.trim()) } })
+    bubble.classList.add('two-rows')
+    bubble.append(h('div', { class: 'sb-row2' }, h('span', { class: 'sb-lab' }, 'Add inside:'),
+      b('Explain', 'sparkles', () => add('explain')), b('Example', 'sigma', () => add('example')), b('Simpler', 'feather', () => add('simpler')),
+      b('Deeper', 'layers', () => add('deeper')), b('Check', 'check', () => add('check')), ask))
+  }
   doc.body.append(bubble)
   const W = win.innerWidth, bw = bubble.offsetWidth, bh = bubble.offsetHeight
   let x = info.rect.left + info.rect.width / 2 - bw / 2, y = info.rect.top - bh - 8
@@ -202,8 +213,8 @@ function watchBubble(doc) {
   let t = 0
   const check = () => { clearTimeout(t); t = setTimeout(() => { const info = selectionInAnswer(doc); info ? showBubble(doc, info) : (bubble && !bubble.matches(':hover') && hideBubble()) }, 220) }
   doc.addEventListener('pointerup', e => { if (!e.target.closest?.('.sel-bubble')) check() })
-  doc.addEventListener('keyup', e => { if (e.shiftKey) check() })
-  doc.addEventListener('selectionchange', () => { if (!doc.getSelection()?.toString().trim()) { clearTimeout(t); if (bubble && bubble.ownerDocument === doc) hideBubble() } else if (matchMedia('(pointer: coarse)').matches) check() })
+  doc.addEventListener('keyup', e => { if (e.shiftKey && !e.target.closest?.('.sel-bubble')) check() })
+  doc.addEventListener('selectionchange', () => { if (!doc.getSelection()?.toString().trim()) { clearTimeout(t); if (bubble && bubble.ownerDocument === doc && !bubble.contains(doc.activeElement)) hideBubble() } else if (matchMedia('(pointer: coarse)').matches) check() })
   doc.addEventListener('scroll', () => hideBubble(), true)
   doc.addEventListener('pointerdown', e => { if (bubble && !bubble.contains(e.target)) hideBubble() }, true)
 }

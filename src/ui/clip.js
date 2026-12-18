@@ -98,18 +98,19 @@ export function officeShape(html, headings) {
   const saved = (() => { try { return JSON.parse(localStorage.getItem('marginalia.settings.v1') || '{}') } catch { return {} } })()
   headings ||= saved.oneNoteHeadings || 'medium'
   const hFont = saved.oneNoteHeadingFont ? `;font-family:'${saved.oneNoteHeadingFont}'` : ''
+  const compact = saved.answerSpacing === 'compact' // 8.11.0: the tight spacing of earlier versions
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html')
   const b = doc.body
   const PT = { medium: [14, 12.5, 11.5, 11, 11, 11], small: [12.5, 11.5, 11, 11, 11, 11] }
   if (headings !== 'large') for (const hd of [...b.querySelectorAll('h1,h2,h3,h4,h5,h6')]) {
     const lvl = +hd.tagName[1]
     let n
-    if (headings === 'text') { n = doc.createElement('p'); n.innerHTML = `<b>${hd.innerHTML}</b>`; n.setAttribute('style', `font-size:11pt;margin:12pt 0 4pt 0${hFont}`) }
+    if (headings === 'text') { n = doc.createElement('p'); n.innerHTML = `<b>${hd.innerHTML}</b>`; n.setAttribute('style', `font-size:11pt;margin:${compact ? '8pt 0 2pt 0' : '12pt 0 4pt 0'}${hFont}`) }
     else {
       const step = headings === 'small' ? 2 : 1
       n = doc.createElement('h' + Math.min(6, lvl + step))
       n.innerHTML = hd.innerHTML
-      n.setAttribute('style', `font-size:${PT[headings][lvl - 1]}pt;font-weight:bold;margin:14pt 0 4pt 0${hFont}`)
+      n.setAttribute('style', `font-size:${PT[headings][lvl - 1]}pt;font-weight:bold;margin:${compact ? '8pt 0 3pt 0' : '14pt 0 4pt 0'}${hFont}`)
     }
     hd.replaceWith(n)
   }
@@ -122,8 +123,10 @@ export function officeShape(html, headings) {
     d.replaceWith(p, ...d.childNodes)
   }
   for (const hr of [...b.querySelectorAll('hr')]) { const p = doc.createElement('p'); p.textContent = '────────────────────────────────'; p.setAttribute('style', 'color:#a6a6a6;margin:10pt 0'); hr.replaceWith(p) }
-  for (const p of [...b.querySelectorAll('p')]) if (!p.getAttribute('style') && !p.closest('td,li,blockquote')) p.setAttribute('style', 'margin:0 0 8pt 0')
-  for (const hd of [...b.querySelectorAll('h1,h2,h3,h4,h5,h6,p > b:only-child')].map(x => x.tagName === 'B' ? x.parentElement : x)) {
+  for (const p of [...b.querySelectorAll('p')]) if (!p.getAttribute('style') && !p.closest('td,li,blockquote')) p.setAttribute('style', compact ? 'margin:0' : 'margin:0 0 8pt 0')
+  // added boxes (Edit answer / Add inside): a little indent so they stand apart
+  for (const d of [...b.querySelectorAll('div.addon')]) d.setAttribute('style', 'margin:4pt 0 8pt 18pt;padding-left:8pt;border-left:2pt solid #8eaadb')
+  if (!compact) for (const hd of [...b.querySelectorAll('h1,h2,h3,h4,h5,h6,p > b:only-child')].map(x => x.tagName === 'B' ? x.parentElement : x)) {
     if (!/^H\d$/.test(hd.tagName) && !/margin:12pt/.test(hd.getAttribute('style') || '')) continue
     const prev = hd.previousElementSibling
     if (prev && !(prev.tagName === 'P' && !prev.textContent.trim())) { const sp = doc.createElement('p'); sp.innerHTML = '&nbsp;'; sp.setAttribute('style', 'margin:0'); hd.before(sp) }
@@ -394,6 +397,16 @@ export function oneNoteButton(getMd, { primary = false } = {}) {
       seg.append(b)
     }
     pop.append(seg)
+    // 8.11.0: line spacing (app + copies)
+    const sh = document.createElement('div'); sh.className = 'menu-head'; sh.textContent = 'Line spacing'
+    const sseg = document.createElement('div'); sseg.className = 'seg on-spacing'
+    for (const [k, label, hint] of [['airy', 'Airy', 'More space between parts (default)'], ['compact', 'Compact', 'Tight, single-line spacing like earlier versions']]) {
+      const b = document.createElement('button')
+      b.className = 'seg-btn' + ((settings.answerSpacing || 'airy') === k ? ' on' : ''); b.textContent = label; b.title = hint
+      b.onclick = () => { settings.answerSpacing = k; sseg.querySelectorAll('.seg-btn').forEach(x => x.classList.toggle('on', x === b)); toast(`Line spacing: ${label} — in the app and the next copy`) }
+      sseg.append(b)
+    }
+    pop.append(sh, sseg)
     // 8.10.2: heading font for pasted copies (remembered)
     const fh = document.createElement('div'); fh.className = 'menu-head'; fh.textContent = 'Heading font'
     const sel = document.createElement('select'); sel.className = 'input on-hfont'; sel.title = 'Font of the headings when pasted into OneNote / Word'

@@ -2145,3 +2145,40 @@ body.ui-dark { color-scheme: dark; }
 .md h2, .md h3 { margin-top: 1.3em; }
 .md details { margin: .7em 0; }
 .md .katex-display { margin: .9em 0; }
+
+/* 8.11.0 — compact line spacing (Settings / Copy for OneNote ▾ → Line spacing) */
+html.spacing-compact .md p { margin: .2em 0; }
+html.spacing-compact .md table { margin: .3em 0 .5em; }
+html.spacing-compact .md hr { margin: .7em 0; }
+html.spacing-compact .md h2, html.spacing-compact .md h3 { margin-top: .8em; }
+html.spacing-compact .md .katex-display { margin: .5em 0; }
+
+/* 8.11.0 — working inside an answer */
+.md .mdb { position: relative; border-radius: 6px; }
+.md .mdb > :first-child { margin-top: 0; }
+.md .mdb + .mdb { margin-top: .7em; }
+html.spacing-compact .md .mdb + .mdb { margin-top: .2em; }
+.md .mdb-tools { position: absolute; top: -4px; right: -4px; display: none; gap: 2px; padding: 2px; border-radius: 8px; background: var(--panel, #1c1c1f); border: 1px solid var(--line, rgba(127,127,127,.3)); box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 2; }
+.md .mdb:hover > .mdb-tools, .md.editing .mdb > .mdb-tools { display: flex; }
+.md .mdb-btn { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.md .mdb-btn:hover { background: var(--hover, rgba(127,127,127,.18)); }
+.md .mdb-btn.danger:hover { color: #ef4444; }
+.md.editing .mdb { outline: 1px dashed var(--line, rgba(127,127,127,.4)); outline-offset: 3px; padding-right: 4px; }
+.md .addon { margin: .4em 0 .4em 14px; padding: .5em .8em; border-left: 3px solid var(--accent, #5b8cff); background: var(--accent-soft, rgba(91,140,255,.08)); border-radius: 0 8px 8px 0; }
+.md .addon > :first-child { margin-top: 0; }
+.md .addon > :last-child { margin-bottom: 0; }
+.md .mdb.pending { opacity: .8; }
+.md .mdb-editor { display: flex; flex-direction: column; gap: 6px; }
+.md .mdb-ta { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; line-height: 1.45; resize: vertical; }
+.mdb-pop { min-width: 260px; max-width: min(360px, calc(100vw - 16px)); }
+.mdb-ask { display: flex; gap: 6px; padding: 6px 10px 10px; }
+.mdb-ask .input { flex: 1; min-width: 0; }
+.ans-edit-btn.on { background: var(--accent, #5b8cff); color: #fff; }
+@media (hover: none) { .md .mdb > .mdb-tools { display: flex; opacity: .55; } }
+.sel-bubble.two-rows { flex-wrap: wrap; max-width: min(560px, calc(100vw - 12px)); }
+.sel-bubble .sb-row2 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: 100%; border-top: 1px solid var(--line, rgba(127,127,127,.3)); padding-top: 4px; margin-top: 2px; }
+.sel-bubble .sb-lab { font-size: 11px; opacity: .7; padding: 0 6px; }
+.sel-bubble .sb-ask { flex: 1; min-width: 150px; font: inherit; font-size: 12.5px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line, rgba(127,127,127,.3)); background: transparent; color: #e6e6ee; }
+@media (max-width: 640px) { .sel-bubble .sb-row2 .sb-btn span { display: inline; } .sel-bubble .sb-row2 .sb-btn { padding: 0 7px; } }
+/* edit mode: the tools sit on their own slim row under each part, never over the text */
+.md.editing .mdb > .mdb-tools { position: static; display: flex; justify-content: flex-end; width: max-content; margin: 2px 0 0 auto; box-shadow: none; }

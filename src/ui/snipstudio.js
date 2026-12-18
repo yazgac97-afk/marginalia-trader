@@ -8,6 +8,7 @@ import { chat, AIError } from '../ai/client.js'
 import { SNIP_TOOLS, SNIP_GROUPS, LENSES, DIAGRAM_KINDS, NO_LENGTH, lengthRule, teachLength, chainLength, CHAIN_TOKENS, snipSystem, snipPrompt } from '../ai/prompts.js'
 import { settings, LANGUAGES, hasKey } from '../settings.js'
 import { copyForOffice, copyForOneNote, oneNoteButton, latexDocument, copyText, copyImageData } from './clip.js'
+import { makeEditable } from './answeredit.js'
 import { saveTextFile, isElectron } from '../platform.js'
 import { keyCard } from './keysetup.js'
 import { pickDiagramKind } from './diagram.js'
@@ -335,6 +336,7 @@ export class SnipStudio {
           card.body.innerHTML = renderMarkdown(md)
           if (streaming) return
           if (tr) { card.orig ??= card.md; card.md = md } else { card.md = card.orig ?? md; card.orig = null }
+          if (card.body._edit) card.body._edit.render()
         }),
         card.savedTag = h('span', { class: 'tag saved', hidden: true, title: 'Saved result — instant and free. ↻ makes a fresh one.' }, 'saved'),
         h('div', { class: 'spacer' }), status,
@@ -387,6 +389,14 @@ export class SnipStudio {
     card.status.remove()
     card.foot.hidden = false
     if (saved) card.savedTag.hidden = false
+    // 8.11.0: work inside the result — additions, edits, rewrites
+    if (String(text).trim() && !/^\*\*Error/.test(text)) {
+      makeEditable(card.body, { get: () => card.md, set: md => { card.md = md; card.orig = null }, system: () => snipSystem(this.opts.meta?.() || {}, settings.snipLang || 'Auto') })
+      if (!card.editBtn) {
+        card.editBtn = h('button', { class: 'mini-btn ans-edit-btn', title: 'Work inside this result: edit, rewrite or delete parts (hover a part → + adds an example, a question, an explanation)', onclick: () => { const on = card.body._edit?.toggleEdit(); card.editBtn.classList.toggle('on', !!on); card.editBtn.textContent = on ? 'Done editing' : 'Edit answer' } }, 'Edit answer')
+        card.foot.append(card.editBtn)
+      }
+    }
   }
 
   async #stream(card, { model, maxTokens, continues, prompt, store, onDone }) {

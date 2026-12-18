@@ -20,6 +20,7 @@ import { copyForOffice, latexDocument } from './clip.js'
 import { copyText, oneNoteButton } from './clip.js'
 import { answerRail } from './answerrail.js'
 import { fixMath } from '../ai/texfix.js'
+import { makeEditable } from './answeredit.js'
 const FLOWS = ['mechanics', 'flowcash', 'flowcashm', 'dissect', 'dissectex', 'dissectder', 'payoff', 'dissectarg']
 import { figurePreview, insertFigures, hasFigures, stripImages as stripPictures } from './figures.js'
 import { saveTextFile } from '../platform.js'
@@ -364,6 +365,7 @@ export class AIPanel {
         if (streaming) return
         if (tr) { m.orig ??= m.display; m.display = md } else { m.display = m.orig ?? md; m.orig = null }
         this.#persist()
+        this.#editable(m)
       }),
       h('div', { class: 'spacer' }),
       m.anchor ? h('button', { class: 'mini-btn labelled', title: 'Go back to the passage this answer is about', onclick: () => { this.app.goToAnchor(m.anchor); if (innerWidth < 900) this.app.closePanel() } }, icon('back', 13), 'Source') : null,
@@ -384,7 +386,18 @@ export class AIPanel {
     m.el.dataset.railIcon = Object.values(ACTIONS).find(a => a.label && (m.label || '').startsWith(a.label))?.icon || (/^Image → Text|^Transcri/.test(m.label || '') ? 'ocr' : /^Diagram/.test(m.label || '') ? 'chart' : 'message')
     m.el._answer = { remove: () => this.#removeAnswer(m), copy: () => copyText(stripPictures(m.display), 'Copied Markdown + LaTeX'), fold: () => fold.click() }
     m.bodyEl = body; m.statusEl = status
+    if (m.display && !m.ctrl && !m.error) this.#editable(m)
     return m.el
+  }
+
+  /** 8.11.0: the answer can be worked on in place — additions, edits, rewrites (see answeredit.js). */
+  #editable(m) {
+    if (!m.bodyEl || !m.display) return
+    makeEditable(m.bodyEl, { get: () => m.display, set: md => { m.display = md; m.orig = null; this.#persist() }, system: () => systemPrompt(this.app.book), onRender: () => this.#addToc(m) })
+    if (!m.editBtn && m.el) {
+      m.editBtn = h('button', { class: 'mini-btn labelled ans-edit-btn', title: 'Work inside this answer: edit, rewrite or delete parts (hover a part → + adds an example, a question, an explanation)', onclick: () => { const on = m.bodyEl._edit?.toggleEdit(); m.editBtn.classList.toggle('on', !!on); m.editBtn.lastChild.textContent = on ? 'Done editing' : 'Edit answer' } }, icon('edit', 13), h('span', {}, 'Edit answer'))
+      m.el.querySelector('.msg-foot')?.append(m.editBtn)
+    }
   }
 
   /** 8.8.9: delete one answer (and the question that asked for it), with Undo. */
@@ -701,6 +714,7 @@ export class AIPanel {
         if (hit?.text) {
           ai.display = hit.text; ai.cached = true
           ai.bodyEl.innerHTML = renderMarkdown(hit.text)
+          queueMicrotask(() => this.#editable(ai))
           setStatus('')
           ai.el.querySelector('.msg-foot .spacer')?.after(h('span', { class: 'saved-tag', title: 'Saved result — no AI call made' }, 'saved'), h('button', { class: 'icon-btn small regen', 'data-id': ai.id, title: 'Regenerate' }, icon('refresh', 15)))
           return
@@ -726,10 +740,12 @@ export class AIPanel {
           if (!raf) raf = requestAnimationFrame(() => { raf = 0; ai.bodyEl.innerHTML = renderMarkdown(figurePreview(ai.display)); if (ai.display) setStatus(''); this.#autoscroll() })
         },
       })
+      if (raf) { cancelAnimationFrame(raf); raf = 0 } // 8.11.0: no late streaming frame over the finished answer
       let final = text
       if (b.figures && hasFigures(text)) { setStatus('Cutting out the figures…'); final = await insertFigures(text, b.figures) }
       ai.display = fixMath(final)
       ai.bodyEl.innerHTML = renderMarkdown(final)
+      this.#editable(ai)
       this.#addToc(ai)
       setStatus('')
       if (settings.voiceReply && final) speak(final)

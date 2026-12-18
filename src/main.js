@@ -222,6 +222,9 @@ class Shell {
 
 await loadSecrets()
 installI18n()
+// 8.11.0: answer line spacing (airy / compact)
+document.documentElement.classList.toggle('spacing-compact', settings.answerSpacing === 'compact')
+onSettings((k, v) => { if (k === 'answerSpacing') document.documentElement.classList.toggle('spacing-compact', v === 'compact') })
 if (ONENOTE) { // the OneNote edition: its own name, red logo and accent
   document.title = APP_NAME
   document.documentElement.classList.add('ed-onenote')
