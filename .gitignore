@@ -16,3 +16,4 @@ android/capacitor-cordova-android-plugins/build/
 !build/icon-onenote.png
 !build/icon-tradermath.ico
 !build/icon-tradermath.png
+!build/stamp-version.py
