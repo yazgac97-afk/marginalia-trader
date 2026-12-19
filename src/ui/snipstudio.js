@@ -1,7 +1,7 @@
 // Topic: everything you grab (areas, lasso, selections, screen grabs, images) collects here as ONE topic.
 // Every AI button and every question uses all the grabs together, and answers build on each other
 // like a conversation — so you can keep going on the same topic.
-import { floatGrip } from './chatwin.js'
+import { floatGrip, openChatWindow } from './chatwin.js'
 import { cardsButton } from './cards.js'
 import { h, icon, iconBtn, toast, renderMarkdown, modal, lengthSeg } from './dom.js'
 import { chat, AIError } from '../ai/client.js'
@@ -327,6 +327,7 @@ export class SnipStudio {
       h('button', { class: 'mini-btn', title: 'Copy as plain text with LaTeX', onclick: () => copyText(stripImages(card.md), 'Copied as text + LaTeX') }, 'Copy text'),
       h('button', { class: 'mini-btn', title: 'Save as a .tex file', onclick: () => saveTextFile(`topic-${tool}.tex`, latexDocument(card.md, ''), 'application/x-tex') }, '.tex'),
       this.opts.onNote ? h('button', { class: 'mini-btn', title: 'Save to notes', onclick: () => this.opts.onNote(card.md, this.items[0]) }, 'Save note') : null,
+      h('button', { class: 'mini-btn labelled chat-btn', title: 'Chat with this answer, ChatGPT style — ask follow-ups in a chat window', onclick: () => openChatWindow({ text: '', context: '', source: 'your Topic', meta: () => this.opts.meta?.() || {}, onNote: this.opts.onNote, gpt: true, seed: { title: card.title, answer: card.md } }) }, icon('message', 13), 'Chat'),
       cardsButton(() => ({ text: card.md, book: this.opts.book?.() || null, source: 'Topic' })),
       null /* 8.4: length lives on the card's own Medium ▾ tag */)
     card.el = h('div', { class: 'snip-card' + (isQuestion ? ' question' : '') },
