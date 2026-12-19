@@ -215,7 +215,9 @@ select.input { padding-right: 6px; }
 .md pre code { background: none; padding: 0; }
 .md table { border-collapse: collapse; font-size: .92em; display: block; overflow: auto; } .md th, .md td { border: 1px solid var(--line); padding: 4px 8px; }
 .md hr { border: 0; border-top: 1px solid var(--line); }
-.md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+.md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; scrollbar-width: thin; }
+/* 8.11.2: a formula that still can't be drawn shows as quiet code, not red text */
+.md .katex-error { color: inherit !important; opacity: .8; font-family: ui-monospace, Consolas, monospace; font-size: .9em; }
 
 /* --- notes & LaTeX --- */
 .note-editor { padding: 12px 0; display: flex; flex-direction: column; gap: 10px; }

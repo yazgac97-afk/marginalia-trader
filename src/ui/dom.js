@@ -148,7 +148,7 @@ export const escapeHTML = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;
 /** Render Markdown with $inline$ / $$display$$ / \( \) / \[ \] math via KaTeX. */
 export function renderMarkdown(src = '') {
   const math = [], drills = []
-  const stash = (tex, display) => { math.push({ tex: expToE(tex), display }); return `%%MATH${math.length - 1}%%` }
+  const stash = (tex, display) => { math.push({ tex: expToE(tex, display), display }); return `%%MATH${math.length - 1}%%` }
   let s = tidyMd(src)
     // 8.8.5: ```drill (Memorize the formulas) → a "Start the drill" card, not a code block
     .replace(/```drill[^\n]*\n?([\s\S]*?)(```|$)/g, (_, j, end) => { drills.push({ j, done: !!end }); return `\n\n%%DRILL${drills.length - 1}%%\n\n` })

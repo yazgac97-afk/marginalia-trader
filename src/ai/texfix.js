@@ -32,8 +32,100 @@ function group(s, i) {
   return { inner, end: k + close.length }
 }
 
-/** e^{…} for exp(…), and (8.11.1) stacked fractions for a/b. */
-export function expToE(tex) { return slashToFrac(expOnly(tex)) }
+import katex from 'katex'
+
+/** True when KaTeX draws this formula without an error. */
+export function texOK(tex, display = false) {
+  try { katex.renderToString(String(tex), { displayMode: display, throwOnError: true, strict: 'ignore' }); return true } catch { return false }
+}
+
+// 8.11.2: common AI slips that stop a formula from drawing at all (shown as red code before):
+//   \frac(a)(b) → \frac{a}{b}, \mathrm(SE) → \mathrm{SE}, \sqrt(n) stays (it is valid).
+const BRACE_CMDS = 'frac|dfrac|tfrac|mathrm|text|textrm|mathbf|mathit|mathcal|mathbb|operatorname|boldsymbol|hat|bar|vec|tilde|overline|underline|widehat|widetilde'
+export function parensToBraces(tex) {
+  const s = String(tex ?? '')
+  if (!/\\[a-z]+\s*\(/.test(s)) return s
+  const re = new RegExp('\\\\(' + BRACE_CMDS + ')\\s*\\(', 'g')
+  let out = '', last = 0, m
+  while ((m = re.exec(s))) {
+    const two = /^d?t?frac$/.test(m[1])
+    let i = m.index + m[0].length - 1, args = ''
+    for (let n = 0; n < (two ? 2 : 1); n++) {
+      while (s[i] === ' ') i++
+      if (s[i] !== '(' && s[i] !== '{') { args = null; break }
+      const e = matchClose(s, i); if (e < 0) { args = null; break }
+      args += '{' + s.slice(i + 1, e - 1) + '}'; i = e
+    }
+    if (args == null) continue
+    out += s.slice(last, m.index) + '\\' + m[1] + args; last = i; re.lastIndex = i
+  }
+  return out + s.slice(last)
+}
+export function repairTeX(tex) {
+  const s = parensToBraces(tex)
+  // unbalanced braces: close what was left open, drop a stray closer
+  let depth = 0, fixed = ''
+  for (let k = 0; k < s.length; k++) {
+    const c = s[k]
+    if (c === '\\') { fixed += c + (s[k + 1] ?? ''); k++; continue }
+    if (c === '{') depth++
+    if (c === '}') { if (!depth) continue; depth-- }
+    fixed += c
+  }
+  return fixed + '}'.repeat(depth)
+}
+
+/** e^{…} for exp(…), and (8.11.1) stacked fractions for a/b. 8.11.2: never turns a working formula into a broken one,
+ *  and repairs a broken one when it can. */
+const cache = new Map()
+export function expToE(tex, display = false) {
+  const key = (display ? 'D' : 'I') + tex
+  if (cache.has(key)) return cache.get(key)
+  const out = expToEUncached(tex, display)
+  if (cache.size > 3000) cache.clear()
+  cache.set(key, out)
+  return out
+}
+function expToEUncached(tex, display) {
+  const orig = String(tex ?? '')
+  const fixed = slashToFrac(expOnly(parensToBraces(orig)))
+  if (texOK(fixed, display)) return fixed
+  if (fixed !== orig && texOK(orig, display)) return orig
+  for (const cand of [repairTeX(fixed), repairTeX(orig)]) {
+    if (texOK(cand, display)) return cand
+    const again = slashToFrac(expOnly(cand))
+    if (texOK(again, display)) return again
+  }
+  return fixed
+}
+
+/** 8.11.2: while an answer is still arriving, hold back a formula that has started but not yet closed,
+ *  so it never flashes as raw code and then jumps into a drawn formula (the "jiggle"). */
+export function holdOpenMath(md) {
+  const s = String(md ?? '')
+  let i = 0
+  while (i < s.length) {
+    if (s.startsWith('```', i)) { const e = s.indexOf('```', i + 3); if (e < 0) return s; i = e + 3; continue }
+    const c = s[i]
+    if (c === '\\') {
+      const n = s[i + 1]
+      if (n === '[' || n === '(') { const e = s.indexOf(n === '[' ? '\\]' : '\\)', i + 2); if (e < 0) return s.slice(0, i); i = e + 2; continue }
+      i += 2; continue
+    }
+    if (c === '`') { const e = s.indexOf('`', i + 1); const nl = s.indexOf('\n', i + 1); if (e < 0 || (nl >= 0 && nl < e)) { i++; continue } i = e + 1; continue }
+    if (c === '$') {
+      if (s[i + 1] === '$') { const e = s.indexOf('$$', i + 2); if (e < 0) return s.slice(0, i); i = e + 2; continue }
+      if (/\s/.test(s[i + 1] ?? ' ') && i + 1 < s.length) { i++; continue }
+      const nl = s.indexOf('\n', i + 1), lineEnd = nl < 0 ? s.length : nl
+      const e = s.indexOf('$', i + 1)
+      if (e >= 0 && e < lineEnd) { i = e + 1; continue }
+      if (nl < 0) return s.slice(0, i) // the last line is still being written
+      i++; continue
+    }
+    i++
+  }
+  return s
+}
 
 function expOnly(tex) {
   let s = String(tex ?? '')
@@ -57,11 +149,10 @@ function expOnly(tex) {
 /** Apply expToE to the mathematics inside Markdown: $…$, $$…$$, \(…\), \[…\] and ```latex / ```tex blocks. */
 export function fixMath(md) {
   const s = String(md ?? '')
-  if (!/exp|\//.test(s)) return s
   return s
     .replace(/```(latex|tex|math)\s*\n([\s\S]*?)```/g, (_, l, t) => '```' + l + '\n' + expToE(t) + '```')
-    .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => '$$' + expToE(t) + '$$')
-    .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => '\\[' + expToE(t) + '\\]')
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => '$$' + expToE(t, true) + '$$')
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => '\\[' + expToE(t, true) + '\\]')
     .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => '\\(' + expToE(t) + '\\)')
     .replace(/(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, pre, t) => pre + '$' + expToE(t) + '$')
 }
@@ -73,6 +164,7 @@ export function fixMath(md) {
 //   \text{…}, \mathrm{…}, \operatorname{…} and similar are left exactly as they are (units such as m/s).
 const RAW_CMDS = new Set(['text', 'textrm', 'textit', 'textbf', 'textsf', 'texttt', 'mathrm', 'mbox', 'hbox', 'operatorname', 'label', 'tag', 'url', 'href', 'textnormal', 'mathtt'])
 const OP_CMDS = new Set(['cdot', 'times', 'pm', 'mp', 'approx', 'le', 'ge', 'leq', 'geq', 'neq', 'ne', 'sim', 'simeq', 'cong', 'to', 'rightarrow', 'Rightarrow', 'leftarrow', 'Leftarrow', 'leftrightarrow', 'Leftrightarrow', 'implies', 'iff', 'quad', 'qquad', 'in', 'notin', 'equiv', 'propto', 'mid', 'cdots', 'ldots', 'dots', 'vdots', 'ddots', 'land', 'lor', 'cap', 'cup', 'subset', 'subseteq', 'supset', 'gets', 'mapsto', 'coloneqq', 'begin', 'end', 'hline', 'left', 'right', 'big', 'Big', 'bigg', 'Bigg', 'bigl', 'bigr', 'Bigl', 'Bigr', 'biggl', 'biggr', 'middle', 'over', 'choose', 'div', 'll', 'gg', 'perp', 'parallel', 'setminus', 'wedge', 'vee', 'oplus', 'otimes', 'circ', 'ast', 'star', 'colon', 'lt', 'gt', 'nolimits', 'limits', 'displaystyle', 'textstyle', 'notag', 'nonumber', 'newline'])
+const ARG_CMDS = { sqrt: 1, frac: 2, dfrac: 2, tfrac: 2, binom: 2, hat: 1, bar: 1, vec: 1, tilde: 1, dot: 1, ddot: 1, overline: 1, underline: 1, widehat: 1, widetilde: 1, mathbf: 1, mathit: 1, mathcal: 1, mathbb: 1, mathsf: 1, boldsymbol: 1, bm: 1, check: 1, breve: 1, acute: 1, grave: 1 }
 const FUNC_CMDS = /^\\(?:log|ln|lg|exp|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|sinh|cosh|tanh|max|min|sup|inf|det|Pr|operatorname\s*\{[^}]*\}|mathrm\s*\{[^}]*\}|Var|Cov|Corr|E|mathbb\s*\{[^}]*\})$/
 
 /** Index just past the brace/bracket group opening at i (s[i] is one of { ( [), or -1. */
@@ -144,6 +236,14 @@ function tokens(s) {
         out.push({ t: 'o', x: s.slice(i, j) }); i = j; continue
       }
       let x = s.slice(i, j)
+      const need = ARG_CMDS[name] || 0
+      for (let n = 0; n < need; n++) { // 8.11.2: \sqrt n, \sqrt2, \hat\sigma, \frac12 take their argument without braces
+        let k = j; while (s[k] === ' ') k++
+        if (s[k] === '{' || (name === 'sqrt' && s[k] === '[')) break
+        const am = /^\\[A-Za-z]+|^[^\s{}]/.exec(s.slice(k))
+        if (!am) break
+        x += '{' + am[0] + '}'; j = k + am[0].length
+      }
       for (;;) { // optional [..] and {..} arguments
         let k = j; while (s[k] === ' ') k++
         if (s[k] === '[' && name === 'sqrt' || s[k] === '{') {

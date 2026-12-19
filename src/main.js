@@ -1,6 +1,8 @@
 // Marginalia — app shell
 import 'katex/dist/katex.min.css'
 import './styles.css'
+// 8.11.2: load the formula fonts up front, so the first formula of an answer doesn't shift the text when its font arrives
+try { for (const f of ['16px KaTeX_Main', 'italic 16px KaTeX_Math', 'bold 16px KaTeX_Main', '16px KaTeX_Size1', '16px KaTeX_Size2', '16px KaTeX_Size3', '16px KaTeX_Size4', '16px KaTeX_AMS']) document.fonts?.load(f) } catch {}
 import { h, icon, toast, $, modal } from './ui/dom.js'
 import { settings, onSettings, THEMES, DARK_THEMES, loadSecrets } from './settings.js'
 import { Library, extractMeta } from './ui/library.js'

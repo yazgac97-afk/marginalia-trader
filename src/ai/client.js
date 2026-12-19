@@ -1,5 +1,6 @@
 // Streaming chat client for Anthropic Claude and OpenAI-compatible APIs.
 import { settings } from '../settings.js'
+import { holdOpenMath } from './texfix.js'
 
 export class AIError extends Error {}
 
@@ -12,6 +13,8 @@ export async function chat(messages, opts = {}) {
     if (!window.__keyTesting) window.dispatchEvent(new Event('marginalia:need-key'))
     throw new AIError('Add your API key to use AI features (the key button opens it).')
   }
+  // 8.11.2: a formula still being written is held back until it is complete, so answers don't jiggle while they arrive
+  if (opts.onDelta) { const od = opts.onDelta; opts = { ...opts, onDelta: (t, d, meta) => od(holdOpenMath(t), d, meta) } }
   return settings.provider === 'openai' ? openaiChat(messages, opts) : anthropicChat(messages, opts)
 }
 

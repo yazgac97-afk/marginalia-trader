@@ -770,7 +770,7 @@ export class AIPanel {
     // answers are read from the top: we keep the start of the new answer in view instead of chasing the bottom
     if (localStorage.getItem('marginalia.aiFollow') !== '1') return this.#updateNav()
     const c = this.chatEl
-    if (c.scrollHeight - c.scrollTop - c.clientHeight < 160) c.scrollTop = c.scrollHeight
+    if (c.scrollHeight - c.scrollTop - c.clientHeight < 160) c.scrollTo({ top: c.scrollHeight, behavior: 'instant' }) // 8.11.2: no smooth-scroll restarting every frame
   }
   #toTop(el) {
     if (!el) return
