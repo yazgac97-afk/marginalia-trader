@@ -4,7 +4,7 @@
 import { db, uid } from './db.js'
 import { isElectron, saveTextFile } from './platform.js'
 
-export const APP_VERSION = '8.11.2'
+export const APP_VERSION = '8.12.0'
 const STORES = ['quotes', 'notes', 'bookmarks', 'words', 'cards']
 const SKIP_CACHE = /:(segs1|chunks2)$/          // re-buildable from the book file
 const stamp = x => x?.updatedAt || x?.createdAt || 0

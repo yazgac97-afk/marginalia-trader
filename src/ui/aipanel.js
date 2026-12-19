@@ -9,7 +9,7 @@ import { ACTIONS, MORE_ACTIONS, LENSES, NO_LENGTH, LIT_TOOLS, lengthRule, teachL
 import { documentContext, selectionContext } from '../ai/docindex.js'
 import { openPagePicker, pickLabel } from './pagepicker.js'
 import { openImageFinder, WANTS_IMAGE } from './images.js'
-import { floatGrip } from './chatwin.js'
+import { floatGrip, openChatWindow } from './chatwin.js'
 import { micButton, speakButton, speak, voiceReplyToggle } from './voice.js'
 import { cardsButton } from './cards.js'
 import { pickDiagramKind } from './diagram.js'
@@ -370,6 +370,7 @@ export class AIPanel {
       h('div', { class: 'spacer' }),
       m.anchor ? h('button', { class: 'mini-btn labelled', title: 'Go back to the passage this answer is about', onclick: () => { this.app.goToAnchor(m.anchor); if (innerWidth < 900) this.app.closePanel() } }, icon('back', 13), 'Source') : null,
       h('button', { class: 'mini-btn labelled primary-soft', title: 'Save this answer to the Notebook, linked to its source', onclick: () => this.app.notes.quickSave({ body: m.display, excerpt: m.excerpt || '', anchor: m.anchor, label: m.source || m.label, source: 'AI answer' }) }, icon('note', 13), 'Save note'),
+      h('button', { class: 'mini-btn labelled chat-btn', title: 'Chat with this answer, ChatGPT style — ask follow-ups in a chat window', onclick: () => openChatWindow({ text: '', context: m.excerpt || '', source: `“${this.app.book?.title || ''}”`, meta: () => this.app.aiMeta?.() || {}, onNote: (md, t) => this.app.floatNote?.(null, { body: md, label: t }), gpt: true, seed: { title: m.label || 'AI answer', answer: m.display } }) }, icon('message', 13), 'Chat'),
       oneNoteButton(() => m.display),
       speakButton(() => m.display),
       mathOnly(iconBtn('sigma', 'Math export — OneNote equations, LaTeX, MathML, .tex, .md, with citation', () => import('./mathexport.js').then(x => x.openMathExport(m.display, { title: m.label || 'AI answer', citation: [this.app.book?.author, this.app.book?.title, m.label].filter(Boolean).join(', ') }))), m),

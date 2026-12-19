@@ -12,6 +12,11 @@ import { openImageFinder, WANTS_IMAGE } from './images.js'
 import { cardsButton, makeCards } from './cards.js'
 import { micButton, speakButton, speak, voiceReplyToggle } from './voice.js'
 
+// 8.12.0: replies in Chat mode stay short, like a chat
+const CHAT_RULE = `
+
+(Chat reply: answer directly and briefly — usually 2–6 sentences, or one short worked formula block. No headings, no preamble, no repeating the question, no closing summary or offers. Go longer only if I ask for detail.)`
+
 export const QUICK = [
   ['explain', 'Explain', 'sparkles'], ['simplify', 'Simplify', 'feather'], ['translate', 'Translate', 'globe'], ['define', 'Define', 'book'],
   ['summarize', 'Summarize', 'note'], ['example', 'Example', 'calc'], ['intuition', 'Intuition', 'eye'], ['mnemonic', 'Mnemonic', 'feather'], ['images', 'Images', 'image'], ['cards', 'Cards', 'cards'], ['tutor', 'Teach me', 'bulb'],
@@ -37,7 +42,7 @@ SOCRATIC TUTOR MODE — you are teaching, not lecturing. Level of the student: $
 - When the student answers: say clearly whether it is right, partly right or wrong; explain the mistake and the misconception behind it; then the next question. Build up from basics to the hard parts, and come back to gaps you found.
 - Never give the full answer at once unless the student asks ("show the answer"); give hints first.
 - Adapt: ${level === 'beginner' ? 'plain words, intuition, tiny steps, no heavy notation' : level === 'intermediate' ? 'clear concepts with the key formulas' : level === 'advanced' ? 'rigorous, formulas and derivations, edge cases' : 'research level: proofs, assumptions, limitations, alternative models'}.
-- Math in LaTeX ($…$, $$…$$); fractions as \\frac{…}{…}, never a/b. Stay faithful to the source; if something is not in the text, say it is general knowledge.
+- Math in LaTeX ($…$, $$…$$); fractions as \\frac{…}{…}, never a/b. Use the source as the base; answer questions that go beyond it fully from general knowledge, without remarks that it is not in the text.
 - Every few turns, give a one-line progress note: what the student has mastered and what is still weak.`
 
 export class ChatWindow {
@@ -50,7 +55,8 @@ export class ChatWindow {
     this.msgs = []          // { role, content, display }
     this.turns = []
     this.len = settings.answerLength || 'medium'
-    this.input = h('textarea', { class: 'ai-input', rows: 1, placeholder: 'Ask a follow-up…  (Enter to send, Shift+Enter for a new line)' })
+    this.gpt = !!opts.gpt   // 8.12.0: ChatGPT-style chat with an AI answer
+    this.input = h('textarea', { class: 'ai-input', rows: 1, placeholder: this.gpt ? 'Message Marginalia…' : 'Ask a follow-up…  (Enter to send, Shift+Enter for a new line)' })
     this.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); this.ask() } })
     this.input.addEventListener('input', () => { this.input.style.height = 'auto'; this.input.style.height = Math.min(150, this.input.scrollHeight) + 'px' })
     this.sendBtn = h('button', { class: 'icon-btn send', title: 'Send', onclick: () => this.busy ? this.busy.abort() : this.ask() }, icon('send'))
@@ -61,7 +67,10 @@ export class ChatWindow {
       h('button', { class: 'chip', title: `${label} the selected text`, onclick: () => this.run(id) }, icon(ic, 14), label)))
     this.langSel = h('select', { class: 'mini-select', title: 'Translate into', onchange: e => { settings.targetLanguage = e.target.value } }, LANGUAGES.map(l => h('option', { value: l, selected: l === settings.targetLanguage }, l)))
     this.thread = h('div', { class: 'cw-thread' })
-    this.root = h('div', { class: 'cw' },
+    this.root = this.gpt ? h('div', { class: 'cw gpt' },
+      this.thread,
+      h('div', { class: 'cw-ask' }, h('div', { class: 'ai-compose' }, micButton(this.input, { onSend: () => this.ask() }), this.input, this.sendBtn)))
+    : h('div', { class: 'cw' },
       h('div', { class: 'cw-ctx' },
         h('div', { class: 'cw-ctx-head' }, icon('quote', 14), h('span', { class: 'muted small' }, opts.source ? `Selected in ${opts.source}` : 'Selected text'), h('div', { class: 'spacer' }), more),
         opts.image ? h('img', { class: 'cw-img', src: opts.image, alt: '' }) : null, this.text ? quote : null),
@@ -71,7 +80,7 @@ export class ChatWindow {
       this.thread,
       h('div', { class: 'cw-ask' }, h('div', { class: 'ai-compose' }, micButton(this.input, { onSend: () => this.ask() }), this.input, this.sendBtn)))
     this.root._chat = this
-    this.win = floatWin({ title: opts.tutor ? `Tutor — ${snip(opts.tutor.title || this.text, 44)}` : opts.seed ? snip(opts.seed.title || 'AI answer', 50) : `Ask AI — “${snip(this.text || 'image', 40)}”`, iconName: 'message', body: this.root, cls: 'chat-win', key: 'chat', width: 640, height: 680, at: opts.at || null,
+    this.win = floatWin({ title: this.gpt ? `Chat · ${snip(opts.seed?.title || 'AI answer', 46)}` : opts.tutor ? `Tutor — ${snip(opts.tutor.title || this.text, 44)}` : opts.seed ? snip(opts.seed.title || 'AI answer', 50) : `Ask AI — “${snip(this.text || 'image', 40)}”`, iconName: 'message', body: this.root, cls: 'chat-win', key: 'chat', width: 640, height: 680, at: opts.at || null,
       tools: [iconBtn('copy', 'Copy the whole conversation', () => copyText(this.transcript(), 'Conversation copied')),
         opts.onNote ? iconBtn('note', 'Save the conversation as a note', () => opts.onNote(this.transcript(), `Q&A — ${snip(this.text, 50)}`)) : null],
       onClose: () => this.busy?.abort() })
@@ -104,7 +113,9 @@ export class ChatWindow {
     t.foot = h('div', { class: 'snip-card-foot' }, oneNoteButton(() => t.md),
       h('button', { class: 'mini-btn', onclick: () => copyText(stripImages(t.md), 'Copied') }, 'Copy text'),
       this.opts.onNote ? h('button', { class: 'mini-btn', onclick: () => this.opts.onNote(t.md, t.display) }, 'Save note') : null)
-    t.el = h('div', { class: 'cw-turn' }, h('div', { class: 'cw-q' }, icon('sparkles', 14), h('span', {}, t.display)), h('div', { class: 'cw-a' }, t.body, t.foot))
+    t.el = this.gpt
+      ? h('div', { class: 'cw-turn' }, h('div', { class: 'cw-from' }, icon('sparkles', 13), h('span', {}, `Chatting about the answer “${snip(t.display, 60)}”`)), h('div', { class: 'cw-a' }, t.body, t.foot))
+      : h('div', { class: 'cw-turn' }, h('div', { class: 'cw-q' }, icon('sparkles', 14), h('span', {}, t.display)), h('div', { class: 'cw-a' }, t.body, t.foot))
     this.turns.push(t); this.thread.append(t.el)
   }
 
@@ -143,8 +154,8 @@ export class ChatWindow {
     const first = !this.msgs.length
     const content = first
       ? this.#firstContent(`${this.#seed()}<text>\n${this.text}\n</text>\n\nAbout the selected text: ${q}${lengthRule(this.len)}`)
-      : q + lengthRule(this.len)
-    this.#send(content, q, this.len)
+      : q + (this.gpt ? CHAT_RULE : lengthRule(this.len))
+    this.#send(content, q, this.gpt ? null : this.len)
   }
 
   /** Continue this conversation about another passage (right-click inside this window). */
@@ -160,6 +171,26 @@ export class ChatWindow {
     this.win.focus()
   }
 
+  /** 8.12.0 (Chat mode): drop this turn and everything after it from the conversation. */
+  #dropFrom(t) {
+    const k = this.turns.indexOf(t)
+    if (k < 0 || t.mi == null) return false
+    this.turns.splice(k).forEach(x => x.el.remove())
+    this.msgs.length = t.mi
+    return true
+  }
+  #regenerate(t) {
+    if (this.busy) return toast('Still answering — wait or press stop')
+    if (this.#dropFrom(t)) this.#send(t.content, t.display, t.len)
+  }
+  #editTurn(t) {
+    if (this.busy) return toast('Still answering — wait or press stop')
+    if (!this.#dropFrom(t)) return
+    this.input.value = t.display
+    this.input.dispatchEvent(new Event('input'))
+    this.input.focus()
+  }
+
   transcript() {
     return [`> ${this.text.replace(/\n/g, '\n> ')}`, ...this.turns.filter(t => t.md).map(t => `**Q:** ${t.display}\n\n${stripImages(t.md)}`)].join('\n\n---\n\n')
   }
@@ -167,21 +198,22 @@ export class ChatWindow {
   async #send(content, display, len) {
     if (this.busy) return toast('Still answering — wait or press stop')
     if (!hasKey()) return toast('Add your API key first (the key button in the top bar)')
+    const t = { display, md: '', mi: this.msgs.length, content, len }
     this.msgs.push({ role: 'user', content })
-    const t = { display, md: '' }
     t.body = h('div', { class: 'md' }, h('span', { class: 'snip-status' }, h('span', { class: 'dots' }), 'Thinking…'))
     t.foot = h('div', { class: 'snip-card-foot', hidden: true },
       oneNoteButton(() => t.md),
       speakButton(() => t.md),
       h('button', { class: 'mini-btn', title: 'Copy as plain text with LaTeX', onclick: () => copyText(stripImages(t.md), 'Copied') }, 'Copy text'),
       this.opts.onNote ? h('button', { class: 'mini-btn', title: 'Save this answer as a note', onclick: () => this.opts.onNote(t.md, display) }, 'Save note') : null,
-      cardsButton(() => ({ text: t.md, context: this.text, book: this.opts.book || null, source: 'AI chat' })))
+      cardsButton(() => ({ text: t.md, context: this.text, book: this.opts.book || null, source: 'AI chat' })),
+      this.gpt ? h('button', { class: 'mini-btn', title: 'Write this reply again', onclick: () => this.#regenerate(t) }, icon('refresh', 13), ' Regenerate') : null)
     t.el = h('div', { class: 'cw-turn' },
-      h('div', { class: 'cw-q' }, icon('message', 14), h('span', {}, display), len ? h('span', { class: 'tag len' }, len[0].toUpperCase() + len.slice(1)) : null),
+      h('div', { class: 'cw-q' }, this.gpt ? h('button', { class: 'cw-edit', title: 'Edit this message and ask again', onclick: () => this.#editTurn(t) }, icon('edit', 13)) : icon('message', 14), h('span', {}, display), len ? h('span', { class: 'tag len' }, len[0].toUpperCase() + len.slice(1)) : null),
       h('div', { class: 'cw-a' }, t.body, t.foot))
     this.turns.push(t)
     this.thread.append(t.el)
-    t.el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    t.el.scrollIntoView({ block: 'start', behavior: this.gpt ? 'instant' : 'smooth' })
     this.busy = new AbortController()
     this.sendBtn.replaceChildren(icon('stop')); this.sendBtn.title = 'Stop'
     let raf = 0, latest = ''

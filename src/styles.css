@@ -2184,3 +2184,23 @@ html.spacing-compact .md .mdb + .mdb { margin-top: .2em; }
 @media (max-width: 640px) { .sel-bubble .sb-row2 .sb-btn span { display: inline; } .sel-bubble .sb-row2 .sb-btn { padding: 0 7px; } }
 /* edit mode: the tools sit on their own slim row under each part, never over the text */
 .md.editing .mdb > .mdb-tools { position: static; display: flex; justify-content: flex-end; width: max-content; margin: 2px 0 0 auto; box-shadow: none; }
+
+/* ===== 8.12.0: Chat mode — ChatGPT-style chat with an AI answer ===== */
+.chat-btn .ic { color: var(--accent); }
+.cw.gpt { display: flex; flex-direction: column; height: 100%; background: #121212; }
+.cw.gpt .cw-thread { padding: 18px 20px 24px; gap: 18px; }
+.cw.gpt .cw-thread:empty::before { content: none; }
+.cw.gpt .cw-from { align-self: stretch; display: flex; align-items: center; gap: 7px; font-size: 12px; color: #b9b4ad; border: 1px dashed #3a3a3a; background: #181818; border-radius: 10px; padding: 7px 10px; }
+.cw.gpt .cw-from .ic { color: var(--accent); }
+.cw.gpt .cw-q { position: relative; background: #2a2a2a; color: #f2f0ed; border-radius: 18px; padding: 9px 15px; font-size: 14.5px; max-width: 80%; white-space: pre-wrap; }
+.cw.gpt .cw-edit { position: absolute; left: -30px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; border: 0; background: transparent; color: #8a857f; border-radius: 6px; cursor: pointer; opacity: 0; display: grid; place-items: center; padding: 0; }
+.cw.gpt .cw-turn:hover .cw-edit, .cw.gpt .cw-edit:focus { opacity: 1; }
+@media (hover: none) { .cw.gpt .cw-edit { opacity: .7; } }
+.cw.gpt .cw-a { position: relative; background: transparent; border: 0; padding: 0 0 0 36px; font-size: 14.5px; line-height: 1.65; }
+.cw.gpt .cw-a::before { content: 'M'; position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #111; font-weight: 800; font-size: 12px; display: grid; place-items: center; }
+.cw.gpt .cw-a .snip-card-foot { border: 0; padding: 4px 0 0; margin: 0; opacity: .75; }
+.cw.gpt .cw-a:hover .snip-card-foot { opacity: 1; }
+.cw.gpt .cw-ask { border: 0; background: transparent; padding: 6px 14px 14px; }
+.cw.gpt .ai-compose { background: #1e1e1e; border: 1px solid #333; border-radius: 22px; padding: 4px 6px 4px 10px; }
+.cw.gpt .ai-compose .send { border-radius: 50%; background: var(--accent); color: #111; }
+.cw.gpt .ai-compose .ai-input { background: transparent; border: 0; box-shadow: none; outline: none; }

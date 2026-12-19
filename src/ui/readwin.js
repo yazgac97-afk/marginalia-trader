@@ -139,7 +139,7 @@ export class ReadingWindow {
     this.input.value = ''; this.input.style.height = 'auto'
     const len = length || settings.answerLength || 'medium'
     const hist = this.own.filter(c => c.kind === 'ask' && c.done && c.md).slice(-6)
-    const intro = `These are my study notes — AI results about what I am reading, combined:\n<notes>\n${ctx}\n</notes>\n\nAnswer my questions about these notes. Use the notes first; if you add general knowledge, label it "Outside the notes". Formulas in LaTeX.`
+    const intro = `These are my study notes — AI results about what I am reading, combined:\n<notes>\n${ctx}\n</notes>\n\nAnswer my questions about these notes. Use the notes first, and answer questions beyond them fully from general knowledge without saying they are not in the notes. Formulas in LaTeX.`
     const messages = []
     hist.forEach((c, i) => messages.push({ role: 'user', content: i ? c.q : `${intro}\n\nQuestion: ${c.q}` }, { role: 'assistant', content: c.md }))
     messages.push({ role: 'user', content: (hist.length ? q : `${intro}\n\nQuestion: ${q}`) + lengthRule(len, prev) })
