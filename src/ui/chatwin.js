@@ -8,6 +8,7 @@ import { systemPrompt, lengthRule, actionPrompt, ACTIONS, NO_LENGTH } from '../a
 import { settings, hasKey, LANGUAGES, translateExtra, pairLabel, currentPair } from '../settings.js'
 import { oneNoteButton, copyText } from './clip.js'
 import { stripImages } from './figures.js'
+import { makeEditable } from './answeredit.js'
 import { openImageFinder, WANTS_IMAGE } from './images.js'
 import { cardsButton, makeCards } from './cards.js'
 import { micButton, speakButton, speak, voiceReplyToggle } from './voice.js'
@@ -67,6 +68,14 @@ export class ChatWindow {
       h('button', { class: 'chip', title: `${label} the selected text`, onclick: () => this.run(id) }, icon(ic, 14), label)))
     this.langSel = h('select', { class: 'mini-select', title: 'Translate into', onchange: e => { settings.targetLanguage = e.target.value } }, LANGUAGES.map(l => h('option', { value: l, selected: l === settings.targetLanguage }, l)))
     this.thread = h('div', { class: 'cw-thread' })
+    if (this.gpt && !opts.seed) { // 8.12.2: a chat started before any AI answer — about a selection, or about the book
+      this.pageCtx = ''
+      opts.pageText?.().then(t => { this.pageCtx = String(t || '') }).catch(() => {})
+      const head = this.text
+        ? h('div', { class: 'cw-from sel' }, icon('quote', 13), h('span', {}, `“${snip(this.text, 220)}”`))
+        : h('div', { class: 'cw-from' }, icon('book', 13), h('span', {}, `Chat about ${opts.source || 'this book'} — ask anything. To ask about a passage, select it and choose “Chat about this”.`))
+      this.thread.append(h('div', { class: 'cw-turn' }, head))
+    }
     this.root = this.gpt ? h('div', { class: 'cw gpt' },
       this.thread,
       h('div', { class: 'cw-ask' }, h('div', { class: 'ai-compose' }, micButton(this.input, { onSend: () => this.ask() }), this.input, this.sendBtn)))
@@ -80,7 +89,7 @@ export class ChatWindow {
       this.thread,
       h('div', { class: 'cw-ask' }, h('div', { class: 'ai-compose' }, micButton(this.input, { onSend: () => this.ask() }), this.input, this.sendBtn)))
     this.root._chat = this
-    this.win = floatWin({ title: this.gpt ? `Chat · ${snip(opts.seed?.title || 'AI answer', 46)}` : opts.tutor ? `Tutor — ${snip(opts.tutor.title || this.text, 44)}` : opts.seed ? snip(opts.seed.title || 'AI answer', 50) : `Ask AI — “${snip(this.text || 'image', 40)}”`, iconName: 'message', body: this.root, cls: 'chat-win', key: 'chat', width: 640, height: 680, at: opts.at || null,
+    this.win = floatWin({ title: this.gpt ? `Chat · ${opts.seed ? snip(opts.seed.title || 'AI answer', 46) : this.text ? '“' + snip(this.text, 40) + '”' : snip(opts.source || 'this book', 46)}` : opts.tutor ? `Tutor — ${snip(opts.tutor.title || this.text, 44)}` : opts.seed ? snip(opts.seed.title || 'AI answer', 50) : `Ask AI — “${snip(this.text || 'image', 40)}”`, iconName: 'message', body: this.root, cls: 'chat-win', key: 'chat', width: 640, height: 680, at: opts.at || null,
       tools: [iconBtn('copy', 'Copy the whole conversation', () => copyText(this.transcript(), 'Conversation copied')),
         opts.onNote ? iconBtn('note', 'Save the conversation as a note', () => opts.onNote(this.transcript(), `Q&A — ${snip(this.text, 50)}`)) : null],
       onClose: () => this.busy?.abort() })
@@ -108,8 +117,9 @@ export class ChatWindow {
   /** Start from an existing AI answer (dragged out of a panel): it becomes the first turn, follow-ups continue it. */
   #seedTurn({ title, answer, question }) {
     this.msgs.push({ role: 'user', content: `${this.#seed()}${question || title || 'Explain'}` }, { role: 'assistant', content: answer })
-    const t = { display: title || 'AI answer', md: answer }
+    const t = { display: title || 'AI answer', md: answer, mi: 0 }
     t.body = h('div', { class: 'md', html: renderMarkdown(answer) })
+    this.#askInside(t)
     t.foot = h('div', { class: 'snip-card-foot' }, oneNoteButton(() => t.md),
       h('button', { class: 'mini-btn', onclick: () => copyText(stripImages(t.md), 'Copied') }, 'Copy text'),
       this.opts.onNote ? h('button', { class: 'mini-btn', onclick: () => this.opts.onNote(t.md, t.display) }, 'Save note') : null)
@@ -152,9 +162,12 @@ export class ChatWindow {
     this.input.value = ''; this.input.style.height = 'auto'
     if (WANTS_IMAGE.test(q)) openImageFinder({ text: q.replace(WANTS_IMAGE, ' ').trim() || this.text, context: this.text, onNote: this.opts.onNote })
     const first = !this.msgs.length
-    const content = first
-      ? this.#firstContent(`${this.#seed()}<text>\n${this.text}\n</text>\n\nAbout the selected text: ${q}${lengthRule(this.len)}`)
-      : q + (this.gpt ? CHAT_RULE : lengthRule(this.len))
+    const rule = this.gpt ? CHAT_RULE : lengthRule(this.len)
+    const content = first && this.gpt && !this.text && !this.opts.image
+      ? `${this.pageCtx ? `The page I am reading now, for context:\n<page>\n${this.pageCtx.slice(0, 12000)}\n</page>\n\n` : ''}${q}${rule}`
+      : first
+      ? this.#firstContent(`${this.#seed()}<text>\n${this.text}\n</text>\n\nAbout the selected text: ${q}${rule}`)
+      : q + rule
     this.#send(content, q, this.gpt ? null : this.len)
   }
 
@@ -169,6 +182,15 @@ export class ChatWindow {
       this.input.setSelectionRange(this.input.value.length, this.input.value.length)
     }
     this.win.focus()
+  }
+
+  /** 8.12.2: ask about a part of a reply (select it, or hover → +) and get the answer inside that same reply. */
+  #askInside(t) {
+    makeEditable(t.body, {
+      get: () => t.md,
+      set: md => { t.md = md; const a = this.msgs[t.mi + 1]; if (a?.role === 'assistant') a.content = md },
+      system: () => systemPrompt(this.opts.meta?.() || {}) + (this.tutor ? tutorRule(this.tutor.level) : ''),
+    })
   }
 
   /** 8.12.0 (Chat mode): drop this turn and everything after it from the conversation. */
@@ -235,7 +257,7 @@ export class ChatWindow {
       this.busy = null
       this.sendBtn.replaceChildren(icon('send')); this.sendBtn.title = 'Send'
     }
-    if (t.md) { t.body.innerHTML = renderMarkdown(t.md); t.foot.hidden = false; if (settings.voiceReply) speak(t.md) }
+    if (t.md) { t.body.innerHTML = renderMarkdown(t.md); this.#askInside(t); t.foot.hidden = false; if (settings.voiceReply) speak(t.md) }
   }
 }
 

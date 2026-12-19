@@ -2204,3 +2204,5 @@ html.spacing-compact .md .mdb + .mdb { margin-top: .2em; }
 .cw.gpt .ai-compose { background: #1e1e1e; border: 1px solid #333; border-radius: 22px; padding: 4px 6px 4px 10px; }
 .cw.gpt .ai-compose .send { border-radius: 50%; background: var(--accent); color: #111; }
 .cw.gpt .ai-compose .ai-input { background: transparent; border: 0; box-shadow: none; outline: none; }
+.cw.gpt .cw-from.sel { border-style: solid; border-left: 3px solid var(--accent); color: #ddd8d1; font-size: 13px; line-height: 1.45; }
+.chat-top-btn .ic { color: var(--accent); }

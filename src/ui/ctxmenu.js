@@ -48,6 +48,7 @@ export function showContextMenu(info) {
   if (text) {
     items.push(h('div', { class: 'ctx-head' }, `“${text.length > 70 ? text.slice(0, 70) + '…' : text}”`))
     items.push(item('message', info.chat?.alive ? 'Ask about this here…' : 'Ask AI…', () => ask(null)))
+    items.push(item('message', 'Chat about this', () => { done(); provider().beforeOpen?.(); openChatWindow({ book: provider().book?.() || null, text, context: info.context || '', source: info.source || (meta.title ? `“${meta.title}”` : ''), meta: () => provider().meta?.() || {}, onNote: provider().onNote, gpt: true }) }))
     const grouped = info.extras?.some(x => x[3])
     // 8.3: tasks, not a flat list — Understand · Save · Work with source
     const understandIds = grouped ? ['explain', 'simplify', 'example', 'translate', 'define', 'summarize', 'mnemonic', 'images'] : null

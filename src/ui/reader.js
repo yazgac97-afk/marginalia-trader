@@ -177,6 +177,7 @@ export class Reader {
       h('button', { class: 'icon-btn tool more-btn', title: 'More: read aloud, notes, highlights, view, help', onclick: e => this.moreMenu(e.currentTarget) }, icon('menu'), h('span', { class: 'tb-label' }, 'More')),
       h('span', { class: 'tb-divider' }),
       aiChip(),
+      h('button', { class: 'icon-btn tool chat-top-btn', title: 'Chat — ChatGPT-style chat about this book (to ask about a passage: select it → Chat about this)', onclick: () => openChatWindow({ book: this.book, text: '', gpt: true, source: `“${this.book?.title || 'this book'}”`, pageText: () => this.viewer?.getPageText?.(), meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label }) }) }, icon('message'), h('span', { class: 'tb-label' }, 'Chat')),
       h('button', { class: 'icon-btn ai-btn', title: 'AI assistant', onclick: () => this.togglePanel('ai') }, icon('sparkles'), h('span', { class: 'hide-xs' }, 'AI')))
     this.#fitToolbar(top)
     this.viewerHost = h('div', { class: 'viewer-host' })
