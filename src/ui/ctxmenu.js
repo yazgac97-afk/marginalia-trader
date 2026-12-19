@@ -186,6 +186,7 @@ function showBubble(doc, info) {
   const b = (label, ic, fn, cls = '') => h('button', { class: 'sb-btn ' + cls, onpointerdown: e => e.preventDefault(), onclick: e => { e.stopPropagation(); fn() } }, icon(ic, 14), h('span', {}, label))
   bubble = h('div', { class: 'sel-bubble', role: 'toolbar' },
     b(chatEl?.alive ? 'Ask here' : 'Ask AI', 'message', () => go(null), 'primary'),
+    b('Chat', 'message', () => { hideBubble(); provider().beforeOpen?.(); openChatWindow({ book: provider().book?.() || null, text: info.text, context, source, meta: () => provider().meta?.() || {}, onNote: provider().onNote, gpt: true }) }),
     b('Explain', 'sparkles', () => go('explain')),
     b('Simplify', 'feather', () => go('simplify')),
     b('Translate', 'globe', () => go('translate')),

@@ -725,9 +725,9 @@ export class Reader {
       mathy ? ['function', 'Open in Formula Lab', () => { this.hideSelectionPopup(); this.openFormulaLab(text) }, 'source'] : null,
     ].filter(Boolean)
   }
-  askWindow(sel, action = null) {
+  askWindow(sel, action = null, gpt = false) {
     this.hideSelectionPopup()
-    return openChatWindow({ book: this.book, text: sel.text, context: sel.context || '', source: `“${this.book.title}” · ${this.locationLabel()}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: sel.text, anchor: sel.anchor }), action })
+    return openChatWindow({ book: this.book, text: sel.text, context: sel.context || '', source: `“${this.book.title}” · ${this.locationLabel()}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: sel.text, anchor: sel.anchor }), action, gpt })
   }
 
   // ------------------------------------------------------------------ 8.0 study & research tools
@@ -1004,6 +1004,7 @@ export class Reader {
     const oneWord = words <= 2 && text.length < 40
     const compactBar = h('div', { class: 'sp-compact' + (oneWord ? ' word' : ' passage') },
       tile('sp-ask', icon('message', 16), 'Ask AI', 'Ask AI in a window — keep the conversation going', () => { this.hideSelectionPopup(); this.askWindow(sel) }),
+      tile('sp-chat', icon('message', 16), 'Chat', 'Chat about this passage, ChatGPT style', () => { this.hideSelectionPopup(); this.askWindow(sel, null, true) }),
       oneWord ? null : tile('sp-chain', icon('merge', 16), 'Reasoning', 'Chain of reasoning — how the conclusion was reached: premise, evidence, causes, final conclusion (length: S / M / L / XL in the AI panel)', () => toPanel('reasoning')),
       oneWord ? null : tile('sp-mech', icon('share2', 16), 'Mechanics', 'Visualize the mechanics of this passage — what drives what, as a picture with each step explained', () => toPanel('mechanics')),
       tile('sp-hl', h('i', { class: 'hl-dot' }), 'Highlight', 'Highlight in yellow — tap the highlight later for colours and a note', async () => {

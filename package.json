@@ -1,6 +1,6 @@
 {
   "name": "marginalia",
-  "version": "8.12.2",
+  "version": "8.12.3",
   "description": "Marginalia 2 — AI book reader",
   "main": "electron/main.cjs",
   "scripts": {
