@@ -114,7 +114,7 @@ export function openSettings(tab = 'ai', shell) {
         const desk = !!window.marginaliaDesktop?.sync
         const syncIn = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: async e => {
           const f = e.target.files[0]; if (!f) return
-          try { const r = await S.mergeSnapshot(JSON.parse(await f.text())); toast(`Synced: ${r.added} new, ${r.updated} updated, ${r.deleted} removed${r.books ? `, ${r.books} books` : ''}`) } catch (err) { toast(err.message) }
+          try { const r = await S.mergeSnapshot(JSON.parse(await f.text())); S.markSynced(); toast('Synced: ' + S.syncSummary(r), 9000) } catch (err) { toast(err.message) }
           e.target.value = ''
         } })
         const last = S.lastSync()
@@ -129,7 +129,7 @@ export function openSettings(tab = 'ai', shell) {
             : null,
           h('div', { class: 'row' },
             h('button', { class: 'btn' + (desk ? '' : ' primary'), onclick: () => syncIn.click() }, icon('upload', 15), ' Import sync file'),
-            h('button', { class: 'btn', onclick: async () => saveTextFile('Marginalia-sync.json', JSON.stringify(await S.buildSnapshot()), 'application/json') }, icon('download', 15), ' Export sync file'), syncIn),
+            h('button', { class: 'btn', onclick: async () => { await saveTextFile('Marginalia-sync.json', JSON.stringify(await S.buildSnapshot()), 'application/json'); S.markSynced() } }, icon('download', 15), ' Export sync file'), syncIn),
           desk ? null : h('p', { class: 'muted small' }, 'On the phone: Import sync file → pick Marginalia-sync.json from Google Drive. After reading, Export sync file → Share → Drive (same folder). The PC picks up every Marginalia-sync file in that folder.'))
       }
       drawSync()

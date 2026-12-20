@@ -2,7 +2,7 @@
 // checklists, #tags, [[note links]], 📍 location links, images (paste/drop/pick), sketches,
 // templates, AI writing tools, autosave.
 import { mathBar } from './quotes.js'
-import { h, icon, iconBtn, toast, confirmBox, debounce, renderMarkdown } from './dom.js'
+import { h, icon, iconBtn, toast, confirmBox, debounce, renderMarkdown, placePopover } from './dom.js'
 import { copyText } from './clip.js'
 import { db, uid } from '../db.js'
 import { attachSlashLatex } from './latex.js'
@@ -288,9 +288,7 @@ export class NoteEditor {
     input.addEventListener('keydown', e => { if (e.key === 'Enter') list.querySelector('.menu-item')?.click(); if (e.key === 'Escape') pop.remove() })
     render()
     document.body.append(pop)
-    const r = (anchorEl.getBoundingClientRect?.() ?? this.ta.getBoundingClientRect())
-    pop.style.top = Math.min(r.bottom + 6, innerHeight - 320) + 'px'
-    pop.style.left = Math.max(8, Math.min(innerWidth - 270, r.left)) + 'px'
+    placePopover(pop, anchorEl.getBoundingClientRect ? anchorEl : this.ta)
     input.focus()
     setTimeout(() => document.addEventListener('pointerdown', function close(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close) } }), 0)
   }

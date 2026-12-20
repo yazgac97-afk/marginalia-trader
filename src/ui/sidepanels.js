@@ -37,8 +37,9 @@ export class BookmarksPanel {
   }
 }
 
+const TR_PROMPT_V = 'v2' // bump when the translate prompt changes, so old cached output is not reused
 export class TranslatePanel {
-  #ctrl; #lastKey
+  #ctrl; #lastKey; #job = 0
   constructor(app) {
     this.app = app
     this.out = h('div', { class: 'md tr-out' })
@@ -54,26 +55,43 @@ export class TranslatePanel {
     this.onMove = debounce(() => { if (this.visible && settings.liveTranslate !== false) this.translate() }, 900)
   }
   get visible() { return this.el.isConnected && this.app.el.classList.contains('panel-open') }
+  // 8.13.0: every run pins its book, page, language and job number before the first wait; after each wait (cache,
+  // page text, every streamed piece) it checks it is still the current job. A slower older page can no longer paint
+  // over the page you are on now, and a saved translation shows without network or key.
   async translate(force) {
-    if (!hasKey()) { this.out.replaceChildren(keyCard({ compact: true, onDone: () => this.translate() })); return }
-    const v = this.app.viewer
-    const key = `${this.app.book.id}:tr:${settings.targetLanguage}:${v.pageKey()}`
+    const book = this.app.book, v = this.app.viewer
+    if (!book || !v) return
+    const lang = settings.targetLanguage, model = settings.fastModel || settings.model
+    const page = v.pageKey()
+    const key = `${book.id}:tr:${TR_PROMPT_V}:${lang}:${model}:${page}`, legacy = `${book.id}:tr:${lang}:${page}`
     if (key === this.#lastKey && !force) return
     this.#lastKey = key
     this.#ctrl?.abort()
-    const cached = !force && settings.cacheAI ? await db.cacheGet(key) : null
-    if (cached?.text) { this.out.innerHTML = renderMarkdown(cached.text); this.status.textContent = this.app.locationLabel() + ' · saved'; return }
-    const { text } = await v.getPageText()
-    const clean = text.replace(/^\[(p\.|§)\s?\d+\]\s*/, '').trim()
-    if (!clean) { this.out.innerHTML = '<p class="muted">No text on this page.</p>'; return }
-    this.status.textContent = 'Translating ' + this.app.locationLabel() + '…'
-    this.out.innerHTML = ''
     const ctrl = this.#ctrl = new AbortController()
+    const job = ++this.#job
+    const label = this.app.locationLabel()
+    const live = () => job === this.#job && !ctrl.signal.aborted && this.app.book === book
+    this.out.innerHTML = ''; this.status.textContent = `Translating ${label} into ${lang}…`
+    if (!force) {
+      const cached = (await db.cacheGet(key).catch(() => null)) || (await db.cacheGet(legacy).catch(() => null))
+      if (!live()) return
+      if (cached?.text) { this.out.innerHTML = renderMarkdown(cached.text); this.status.textContent = `${label} · ${lang} · saved`; return }
+    }
+    if (!hasKey()) { this.status.textContent = ''; this.out.replaceChildren(keyCard({ compact: true, onDone: () => this.translate() })); return }
+    const { text } = await v.getPageText()
+    if (!live()) return
+    const clean = String(text || '').replace(/^\[(p\.|§)\s?\d+\]\s*/, '').trim()
+    if (!clean) { this.status.textContent = label; this.out.innerHTML = '<p class="muted">No text on this page. If it is a scanned page, run OCR first (More → Make scanned pages searchable).</p>'; return }
     try {
-      const t = await chat([{ role: 'user', content: actionPrompt('translate', 'page', clean, settings.targetLanguage) }],
-        { system: systemPrompt(this.app.book), model: settings.fastModel || settings.model, signal: ctrl.signal, maxTokens: 4000, onDelta: t => { this.out.innerHTML = renderMarkdown(t) } })
-      this.status.textContent = this.app.locationLabel()
-      db.cacheSet(key, { text: t }).catch(() => {})
-    } catch (e) { if (e.name !== 'AbortError') { this.status.textContent = ''; this.out.innerHTML = `<p class="err">${e.message}</p>`; this.#lastKey = null } }
+      const t = await chat([{ role: 'user', content: actionPrompt('translate', 'page', clean, lang) }],
+        { system: systemPrompt(book), model, signal: ctrl.signal, maxTokens: 4000, onDelta: t => { if (live()) this.out.innerHTML = renderMarkdown(t) } })
+      if (!live()) return
+      this.out.innerHTML = renderMarkdown(t)
+      this.status.textContent = `${label} · ${lang}`
+      if (settings.cacheAI !== false) db.cacheSet(key, { text: t, at: Date.now() }).catch(() => {})
+    } catch (e) {
+      if (!live() || e.name === 'AbortError') return
+      this.status.textContent = ''; this.out.innerHTML = `<p class="err">${String(e.message || e).replace(/</g, '&lt;')}</p>`; this.#lastKey = null
+    }
   }
 }

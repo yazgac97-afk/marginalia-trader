@@ -245,7 +245,7 @@ if (isNative || window.__mirrorFS) {
 }
 // 8.0: back up everything when the version changes (and daily) — before anything else touches the data
 import('./backup.js').then(b => b.autoBackup()).catch(e => console.warn('backup', e))
-import('./sync.js').then(s => { s.startAutoSync(); addEventListener('marginalia:synced', e => { const d = e.detail; if ((d.added || d.updated || d.books) && window.marginalia?.navKey === 'library' && !window.marginalia.reader) window.marginalia.library.renderGrid() }) })
+import('./sync.js').then(s => { s.startAutoSync(); addEventListener('marginalia:synced', e => { const d = e.detail; if (d.held || d.conflicts) import('./ui/dom.js').then(D => D.toast('Sync: ' + s.syncSummary(d), 9000)); if ((d.added || d.updated || d.books) && window.marginalia?.navKey === 'library' && !window.marginalia.reader) window.marginalia.library.renderGrid() }) })
 const shell = new Shell()
 window.marginalia = shell
 await shell.showLibrary()

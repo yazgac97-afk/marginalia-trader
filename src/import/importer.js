@@ -1,3 +1,4 @@
+import { fileDigest } from '../bookid.js'
 // Import files and web articles (Substack etc.) into the library
 import { db, uid } from '../db.js'
 import { fetchText, fetchDataURL } from '../platform.js'
@@ -45,10 +46,21 @@ export async function detectFormat(file) {
 /** Import a File. Returns the book record. `extract` is called by the app to fill metadata+cover. */
 export async function importFile(file, extract) {
   const format = await detectFormat(file)
-  const existing = (await db.books()).find(b => b.fileName === file.name && b.size === file.size)
+  // 8.13.0: same name and size is only a candidate — the content digest decides
+  const digest = await fileDigest(file).catch(() => null)
+  const all = await db.books()
+  let existing = null
+  for (const b of all.filter(b => b.fileName === file.name && b.size === file.size)) {
+    let d = b.digest
+    if (!d && !b.stub) { d = await fileDigest(await db.file(b.id)).catch(() => null); if (d) { b.digest = d; await db.putBook(b) } }
+    if (!d || !digest || d === digest) { existing = b; break }
+  }
+  existing ||= digest ? all.find(b => b.digest === digest) || null : null
   if (existing?.stub) { // synced from another device: attach the file, keep its highlights & notes
     await db.putFile(existing.id, file)
     existing.stub = false
+    if (digest) existing.digest = digest
+    delete existing.syncCandidate; delete existing.syncHeld
     try { const meta = await extract?.(file, format); if (meta?.cover) existing.cover = meta.cover } catch {}
     await db.putBook(existing)
     return { book: existing }
@@ -56,7 +68,7 @@ export async function importFile(file, extract) {
   if (existing) return { book: existing, duplicate: true }
   const id = uid()
   const book = {
-    id, format, fileName: file.name, size: file.size,
+    id, format, fileName: file.name, size: file.size, digest,
     title: file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '), author: '',
     addedAt: Date.now(), lastOpenedAt: 0, progress: 0, location: null, cover: null,
   }

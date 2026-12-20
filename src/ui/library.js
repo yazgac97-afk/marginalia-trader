@@ -1,3 +1,4 @@
+import { fileDigest } from '../bookid.js'
 // Library screen: grid of books & articles, import (picker, drag & drop, links), quotes library
 import { h, icon, iconBtn, toast, prompt, confirmBox, modal } from './dom.js'
 import { db } from '../db.js'
@@ -226,6 +227,7 @@ export class Library {
       h('div', { class: 'book-meta' },
         h('div', { class: 'bm-title', title: b.title }, b.title),
         h('div', { class: 'bm-author' }, b.author || ''),
+        b.stub ? h('div', { class: 'bm-stub' }, icon('link', 12), b.syncHeld ? ' Same name as a book here — link the file to confirm' : ' File not on this device — Link the file') : null,
         b.shelves?.length ? h('div', { class: 'bm-shelves' }, b.shelves.slice(0, 3).map(x => h('span', { class: 'bm-shelf' }, x))) : null,
         h('div', { class: 'bm-foot' }, h('span', { class: 'muted small bm-pos', title: b.posLabel || '' }, b.status === 'finished' ? '✓ Finished' : pct ? `${pct}%` + (b.posLabel ? ' · ' + shortPos(b.posLabel) : '') : b.lastOpenedAt ? (shortPos(b.posLabel || '') || 'Started') : 'New'),
           b.readSeconds > 60 ? h('span', { class: 'muted small bm-time' }, '\u00a0·\u00a0' + fmtDuration(b.readSeconds)) : null, h('div', { class: 'spacer' }),
@@ -286,9 +288,12 @@ export class Library {
   attachFile(b) {
     const inp = h('input', { type: 'file', accept: isNative ? '' : ACCEPT, onchange: async e => {
       const f = e.target.files[0]; if (!f) return
+      // 8.13.0: check it really is the same book before your notes are attached to it
+      const digest = await fileDigest(f).catch(() => null)
+      if (b.digest && digest && b.digest !== digest && !confirm(`This file's content is different from “${b.title}” on your other device (a different file or another edition).\n\nAttach it anyway? Notes made on the other device may not line up with these pages.`)) return
       await db.putFile(b.id, f)
       const meta = await extractMeta(f, b.format).catch(() => null)
-      await db.patchBook(b.id, { stub: false, fileName: f.name, size: f.size, cover: meta?.cover || null })
+      await db.patchBook(b.id, { stub: false, fileName: f.name, size: f.size, cover: meta?.cover || null, digest: digest || b.digest || null, syncCandidate: null, syncHeld: null })
       toast(`“${b.title}” is ready on this device`)
       await this.renderGrid(); this.shell.openBook(b.id)
     } })

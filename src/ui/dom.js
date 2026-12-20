@@ -239,3 +239,25 @@ export function lengthSeg(current, onPick, { small = false, title = 'Answer leng
   wrap.set = draw
   return wrap
 }
+
+/** 8.13.0: one way to place a popover next to its trigger. Measures the real size, keeps it inside the visible area
+ *  (minus safe edges and an open on-screen keyboard), opens above when there is no room below, and on a very narrow
+ *  screen becomes a full-width sheet that scrolls. anchor: an element or a DOMRect. */
+export function placePopover(pop, anchor, { align = 'left', gap = 6, edge = 8 } = {}) {
+  const vv = globalThis.visualViewport
+  const vw = vv?.width || innerWidth, vh = vv?.height || innerHeight, ox = vv?.offsetLeft || 0, oy = vv?.offsetTop || 0
+  const r = anchor?.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor
+  pop.style.maxWidth = (vw - 2 * edge) + 'px'
+  pop.style.maxHeight = ''
+  pop.style.overflowY = ''
+  let w = pop.offsetWidth, ht = pop.offsetHeight
+  const below = vh - (r.bottom - oy) - gap - edge, above = (r.top - oy) - gap - edge
+  let top
+  if (ht <= below || below >= above) { top = r.bottom + gap; if (ht > below) { pop.style.maxHeight = Math.max(120, below) + 'px'; pop.style.overflowY = 'auto'; ht = pop.offsetHeight } }
+  else { if (ht > above) { pop.style.maxHeight = Math.max(120, above) + 'px'; pop.style.overflowY = 'auto'; ht = pop.offsetHeight } top = r.top - gap - ht }
+  let left = align === 'right' ? r.right - w : r.left
+  left = Math.max(ox + edge, Math.min(ox + vw - w - edge, left))
+  pop.style.left = left + 'px'
+  pop.style.top = Math.max(oy + edge, Math.min(oy + vh - ht - edge, top)) + 'px'
+  return { left, top }
+}

@@ -30,7 +30,7 @@ export const SIMS = {
     compute(p) {
       const fin = p.S * pct(p.r) * p.T, div = p.S * pct(p.q) * p.T, F = carryF(p.S, pct(p.r - p.q), p.T, p.mode), d = p.mode === 'lin' ? 2 : 0
       return {
-        readouts: [['Future', nice(F, d)], ['Basis', nice(F - p.S, d)], ['Net carry', nice(p.r - p.q, 2) + '%'], ['Financing leg', sgn(nice(fin))], ['Dividend leg', sgn(nice(-div))], ['Net (points)', nice(fin - div)]],
+        readouts: [['Future', nice(F, d)], ['Basis (F − S)', nice(F - p.S, d)], ['Net carry', nice(p.r - p.q, 2) + '%'], ['Financing leg', sgn(nice(fin))], ['Dividend leg', sgn(nice(-div))], ['Net (points)', nice(fin - div)]],
         chart: bars([{ label: 'Financing', value: fin, accent: true }, { label: 'Dividends', value: -div }, { label: 'Net carry', value: fin - div, accent: true }], { fmt: v => nice(v) }),
         note: 'Financing is money going out, the yield is money coming in; the future sits above or below spot according to which is larger.',
       }
@@ -56,7 +56,7 @@ export const SIMS = {
       const fair = carryF(p.S, pct(p.r - p.q), p.T, p.mode), d = p.mode === 'lin' ? 2 : 1
       const fin = p.S * pct(p.r) * p.T, div = p.S * pct(p.q) * p.T
       return {
-        readouts: [['Fair value', nice(fair, d)], ['Cheap future', nice(fair - p.disc, d)], ['Finance earned on cash', sgn(nice(fin))], ['Dividends paid on short', sgn(nice(-div))], ['Locked profit', nice(p.disc)]],
+        readouts: [['Fair value', nice(fair, d)], ['Cheap future', nice(fair - p.disc, d)], ['Finance earned on cash', sgn(nice(fin))], ['Dividends paid on short', sgn(nice(-div))], ['Locked gross profit (before costs)', nice(p.disc)]],
         chart: bars([{ label: 'Finance earned', value: fin, accent: true }, { label: 'Dividends paid', value: -div }, { label: 'Net carry (basis)', value: fin - div }, { label: 'Locked', value: p.disc, accent: true }], { fmt: v => nice(v) }),
         note: 'Buy the cheap future, short the basket, invest the proceeds. The net carry is the basis; the discount is the locked profit.',
       }
@@ -91,7 +91,7 @@ export const SIMS = {
       const fair = carryF(p.S, pct(p.carry), p.T, p.mode), d = p.mode === 'lin' ? 2 : 1, q = fair + p.mis
       const verdict = p.mis > 0 ? `sell the future, buy the basket, carry to delivery, lock ${nice(p.mis)}` : p.mis < 0 ? `buy the future, short the basket, invest the proceeds, lock ${nice(-p.mis)}` : 'fair: no trade'
       return {
-        readouts: [['Fair value', nice(fair, d)], ['Quoted future', nice(q, d)], ['Locked profit', nice(Math.abs(p.mis))], ['Trade', verdict]],
+        readouts: [['Fair value', nice(fair, d)], ['Quoted future', nice(q, d)], ['Locked gross profit (before costs)', nice(Math.abs(p.mis))], ['Trade', verdict]],
         chart: plot({ x: [0, 1], y: [Math.min(fair, q) - 10, Math.max(fair, q) + 10], xticks: [], ylabel: 'price', hlines: [{ y: fair, label: 'fair ' + nice(fair, d) }], dots: [{ x: 0.5, y: q, label: 'quoted ' + nice(q, d) }] }),
         note: 'The profit is fixed at entry: both legs are held to delivery and the mispricing is the whole return.',
       }
@@ -113,7 +113,7 @@ export const SIMS = {
     compute(p) {
       const fair = carryF(p.S, pct(p.carry), p.T, p.mode)
       const verdict = p.mis > 0 ? `sell 1 future, buy ${p.mult} ETF units, carry to delivery` : p.mis < 0 ? `buy 1 future, short ${p.mult} ETF units, invest the proceeds` : 'fair: no trade'
-      return { readouts: [['Fair value', nice(fair, 2)], ['Quoted future', nice(fair + p.mis, 2)], ['Profit per contract', nice(Math.abs(p.mis) * p.mult)], ['Trade', verdict]], note: 'One basket, two prices: profit per contract is the mispricing times the multiplier.' }
+      return { readouts: [['Fair value', nice(fair, 2)], ['Quoted future', nice(fair + p.mis, 2)], ['Gross profit per contract (before costs)', nice(Math.abs(p.mis) * p.mult)], ['Trade', verdict]], note: 'One basket, two prices: profit per contract is the mispricing times the multiplier.' }
     },
   },
   futQuote: {

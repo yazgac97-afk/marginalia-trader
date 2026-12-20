@@ -29,6 +29,7 @@ jobs:
         run: |
           set -e
           npm ci
+          npx vitest run --reporter=verbose   # 8.13.0: grading, sync, translation, numeric engine, placement
           VITE_EDITION=tradermath npx vite build
           # version written small on the logo (exe icon, shortcuts, taskbar)
           python -m pip install --quiet pillow && python build/stamp-version.py

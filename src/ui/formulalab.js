@@ -5,6 +5,8 @@
 import { h, icon, toast, renderTeX } from './dom.js'
 import { floatWin } from './floatwin.js'
 import { copyText, copyForOffice, copyEquation } from './clip.js'
+import { parseNum } from '../numparse.js'
+import { bs as bsMath } from '../sims/math.js'
 
 let M = null
 const mathjs = async () => M ??= (await import('mathjs'))
@@ -43,7 +45,13 @@ export const TEMPLATES = [
       const mac = D / P, mod = mac / k, conv = C / (P * k * k); return [['Price (per 100)', P], ['Macaulay duration', mac, 'yr'], ['Modified duration', mod, 'yr'], ['Convexity', conv], ['DV01 (per 100)', mod * P / 1e4]] } },
   { id: 'bs', group: 'Options', name: 'Black–Scholes(–Merton) price & Greeks', tex: 'C = S e^{-qT} N(d_1) - K e^{-rT} N(d_2),\\; d_{1,2} = \\frac{\\ln(S/K) + (r - q \\pm \\sigma^2/2)T}{\\sigma\\sqrt{T}}',
     vars: { S: v('Spot', 100), K: v('Strike', 100), T: v('Years to expiry', 0.5, 'years'), r: v('Rate (continuous)', 0.05), q: v('Dividend yield (continuous)', 0), sigma: v('Volatility', 0.25) },
-    compute: x => { const sq = x.sigma * Math.sqrt(x.T), d1 = (Math.log(x.S / x.K) + (x.r - x.q + x.sigma ** 2 / 2) * x.T) / sq, d2 = d1 - sq, eq = Math.exp(-x.q * x.T), er = Math.exp(-x.r * x.T)
+    compute: x => {
+      // 8.13.0: T = 0 → payoff; σ = 0 → discounted forward intrinsic; invalid inputs refused (same engine as the live simulators)
+      if (!(x.T > 0 && x.sigma > 0)) { const c = bsMath('call', x.S, x.K, x.sigma, x.T, x.r, x.q), p = bsMath('put', x.S, x.K, x.sigma, x.T, x.r, x.q)
+        if (c.error) return [['Not computed', c.error]]
+        const u = n => c.undefinedAt.includes(n) ? 'undefined here (kink)' : null
+        return [['Call', c.price], ['Put', p.price], ['d1', 'undefined (σ√T = 0)'], ['d2', 'undefined (σ√T = 0)'], ['Δ call', u('delta') || c.delta], ['Δ put', u('delta') || p.delta], ['Γ', u('gamma') || c.gamma], ['Vega (per 1 vol pt)', u('vega') || c.vega], ['Θ call (per day)', u('theta') || c.theta], ['ρ call (per 1%)', u('rho') || c.rho], ['Note', c.note]] }
+      const sq = x.sigma * Math.sqrt(x.T), d1 = (Math.log(x.S / x.K) + (x.r - x.q + x.sigma ** 2 / 2) * x.T) / sq, d2 = d1 - sq, eq = Math.exp(-x.q * x.T), er = Math.exp(-x.r * x.T)
       const C = x.S * eq * N(d1) - x.K * er * N(d2), P = x.K * er * N(-d2) - x.S * eq * N(-d1)
       return [['Call', C], ['Put', P], ['d1', d1], ['d2', d2], ['Δ call', eq * N(d1)], ['Δ put', eq * (N(d1) - 1)], ['Γ', eq * npdf(d1) / (x.S * sq)], ['Vega (per 1 vol pt)', x.S * eq * npdf(d1) * Math.sqrt(x.T) / 100],
         ['Θ call (per day)', (-x.S * eq * npdf(d1) * x.sigma / (2 * Math.sqrt(x.T)) - x.r * x.K * er * N(d2) + x.q * x.S * eq * N(d1)) / 365], ['ρ call (per 1%)', x.K * x.T * er * N(d2) / 100], ['Put–call parity check C − P − (Se^{−qT} − Ke^{−rT})', C - P - (x.S * eq - x.K * er)]] } },
@@ -212,12 +220,17 @@ export async function openFormulaLab(opts = {}) {
       h('div', { class: 'flab-ph muted small' }, h('span', {}, 'Symbol'), h('span', {}, 'Meaning'), h('span', {}, 'Value'), h('span', {}, 'Unit')),
       ...Object.entries(spec).map(([k, x]) => {
         const undef = typeof vals[k] !== 'number' || !isFinite(vals[k])
+        const hint = h('div', { class: 'flab-hint muted small', 'aria-live': 'polite' })
         const row = h('div', { class: 'flab-p' + (undef ? ' undef' : '') },
           h('span', { class: 'flab-sym', html: renderTeX(symTex(k), false), title: k }),
           tpl ? h('span', { class: 'muted small flab-mean' }, x.label !== k ? x.label : '')
             : h('input', { class: 'input flab-mean-in', placeholder: 'meaning (optional)', value: x.label, oninput: e => { (meta[k] ||= {}).label = e.target.value } }),
-          h('input', { class: 'input flab-val', type: 'number', step: x.step || 'any', value: undef ? '' : vals[k], placeholder: 'undefined', 'aria-label': `Value of ${k}`,
-            oninput: e => { const n = parseFloat(e.target.value); vals[k] = isNaN(n) ? undefined : n; row.classList.toggle('undef', isNaN(n)); recalc() } }),
+          h('div', { class: 'flab-valwrap' },
+            h('input', { class: 'input flab-val', type: 'text', inputmode: 'decimal', autocomplete: 'off', spellcheck: false, value: undef ? '' : String(vals[k]), placeholder: 'empty', 'aria-label': `Value of ${k}${x.label && x.label !== k ? ' — ' + x.label : ''}`,
+              // 8.13.0: 0,05 = 0.05 · %5 / 5% / 500 bp are converted and shown · ambiguous thousands are refused · empty is no value, not 0
+              oninput: e => { const r = parseNum(e.target.value); vals[k] = r.value; row.classList.toggle('undef', r.value === undefined); hint.textContent = r.error || r.shown; hint.classList.toggle('err', !!r.error); recalc() },
+              onkeydown: e => { if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return; const cur = vals[k]; if (typeof cur !== 'number') return; e.preventDefault(); const st = +x.step || (Math.abs(cur) >= 10 ? 1 : 0.01); const nv = +(cur + (e.key === 'ArrowUp' ? st : -st)).toPrecision(12); e.target.value = String(nv); e.target.dispatchEvent(new Event('input')) } }),
+            hint),
           tpl ? h('span', { class: 'muted small' }, x.unit || '') : h('input', { class: 'input flab-unit-in', placeholder: 'unit', value: x.unit, oninput: e => { (meta[k] ||= {}).unit = e.target.value } }))
         return row
       }))

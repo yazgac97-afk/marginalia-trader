@@ -1,5 +1,5 @@
 // Notes: in-reader panel + full Notebook workspace (all books, search, tags, pinned).
-import { h, icon, iconBtn, toast, debounce } from './dom.js'
+import { h, icon, iconBtn, toast, debounce, placePopover } from './dom.js'
 import { db, uid } from '../db.js'
 import { NoteEditor } from './noteeditor.js'
 import { renderNote, noteTitle, noteTags, plainPreview, noteToMarkdown } from './noterender.js'
@@ -218,8 +218,8 @@ export class Notebook {
       ...this.books.slice().sort((a, b) => (b.lastOpenedAt || 0) - (a.lastOpenedAt || 0)).slice(0, 40).map(b => h('button', { class: 'menu-item no-i18n', onclick: () => {
         pop.remove(); Object.assign(this.filter, { book: b.id, tag: null, chapter: null, pinned: false }); this.drawSide(); this.drawList(); this.loadToc() } }, icon('book', 15), h('span', {}, b.title))))
     document.body.append(pop)
-    const r = this.side.querySelector('.nb-addbook')?.getBoundingClientRect() || { left: 20, bottom: 120 }
-    pop.style.left = Math.min(innerWidth - 340, r.left) + 'px'; pop.style.top = Math.min(innerHeight - 300, r.bottom + 4) + 'px'
+    // 8.13.0: was Math.min(innerWidth − 340, left) — off the left edge (−20 px) on a 320 px screen
+    placePopover(pop, this.side.querySelector('.nb-addbook') || { left: 20, right: 20, top: 116, bottom: 120 }, { gap: 4 })
     setTimeout(() => document.addEventListener('pointerdown', function c(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', c) } }), 0)
   }
   #emptyEditor() {

@@ -1,7 +1,7 @@
 // Reader screen: viewer + toolbars + side panel (AI / Notes / Quotes / Contents / Search)
 // + selection popup + lasso action sheet + appearance controls.
 import { langSwitch } from '../i18n.js'
-import { h, icon, iconBtn, toast, renderMarkdown, debounce, $, modal, prompt, confirmBox } from './dom.js'
+import { h, icon, iconBtn, toast, renderMarkdown, debounce, $, modal, prompt, confirmBox, placePopover } from './dom.js'
 import { db } from '../db.js'
 import { settings, onSettings, THEMES, LANGUAGES, hasKey, TRANSLATE_PAIRS, pairLabel, currentPair, translateExtra } from '../settings.js'
 import { ReadAloud } from './tts.js'
@@ -167,7 +167,7 @@ export class Reader {
       h('span', { class: 'tb-divider' }),
       this.selectBtn = h('button', { class: 'icon-btn tool select-btn', title: 'Select what to work on: this page, several pages, chapters, part of a page…', onclick: e => this.selectMenu(e.currentTarget) }, icon('crop'), h('span', { class: 'tb-label always' }, 'Select'), icon('chevD', 14)),
       this.ocrBtn = h('button', { class: 'icon-btn tool ocr-btn', title: 'Image → Text  (O)\nDrag a box over anything: it becomes text with the math intact, ready for OneNote.', onclick: () => this.startImageToText() }, icon('ocr'), h('span', { class: 'tb-label always' }, 'Image → Text')),
-      this.trBtn = h('button', { class: 'icon-btn tool tr-btn', title: 'Translate → Turkish: this page, a selection, the whole article or book, or the Turkish PDF (same layout)', onclick: e => translateMenu(this, e.currentTarget) }, icon('translate'), h('span', { class: 'tb-label always' }, 'Translate')),
+      this.trBtn = h('button', { class: 'icon-btn tool tr-btn', onmouseenter: e => { e.currentTarget.title = `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)` }, title: `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)`, onclick: e => translateMenu(this, e.currentTarget) }, icon('translate'), h('span', { class: 'tb-label always' }, 'Translate')),
       this.clearBtn = h('button', { class: 'icon-btn tool clear-btn', title: 'Clear selections — the selected text, boxes, lasso, picked pages and your grabs (highlights and notes stay). Undo right after.', onclick: () => this.clearSelections() }, icon('refresh'), h('span', { class: 'tb-label' }, 'Clear')),
       this.mathBtn,
       this.litBtn,
@@ -530,6 +530,8 @@ export class Reader {
         item('eye', 'Focus mode', 'Hide the toolbars only — the window stays the same size', '', () => this.el.classList.toggle('immersive')),
         item('maximize', 'Full screen', 'The app fills the whole screen (F11 / Esc to leave)', 'F', () => this.shell.toggleFullscreen()),
         item('sun', 'Next theme', 'Light → Sepia → Paper → Dark → OLED', 'T', () => this.cycleTheme()),
+        item('toc', 'Contents', 'Chapters and sections of this book', '', () => this.openPanel('toc')),
+        item('lasso', 'Lasso', 'Circle any text or graph with a free-hand loop', 'L', () => this.toggleLasso()),
         item('chevR', 'Go to page…', 'Jump to a page or %', 'G', () => this.goToPrompt()),
         item('bookmark', 'Bookmark this page', 'Find it later under Bookmarks', 'B', () => this.bookmarks.toggle()),
         item('translate', 'Live page translation', `Page side by side in ${settings.targetLanguage}`, '', () => this.openPanel('translate')),
@@ -568,9 +570,7 @@ export class Reader {
         item('command', 'Command palette', 'Type any action', 'Ctrl K', () => this.shell.palette()),
         item('list', 'Keyboard shortcuts', '', '?', () => import('./palette.js').then(m => m.shortcutsHelp(modal))))))
     document.body.append(pop)
-    const r = anchor.getBoundingClientRect()
-    pop.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8)) + 'px'
-    pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px'
+    placePopover(pop, anchor, { align: 'right' })
     setTimeout(() => document.addEventListener('pointerdown', function close(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close) } }), 0)
     // Esc closes it and gives focus back to the More button
     const esc = e => { if (e.key === 'Escape' && pop.isConnected) { e.stopPropagation(); pop.remove(); anchor.focus?.(); document.removeEventListener('keydown', esc, true) } }
