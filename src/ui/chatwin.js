@@ -70,7 +70,7 @@ export class ChatWindow {
     this.thread = h('div', { class: 'cw-thread' })
     if (this.gpt && !opts.seed) { // 8.12.2: a chat started before any AI answer — about a selection, or about the book
       this.pageCtx = ''
-      opts.pageText?.().then(t => { this.pageCtx = String(t || '') }).catch(() => {})
+      opts.pageText?.().then(t => { this.pageCtx = String((t && typeof t === 'object' ? t.text : t) || '') }).catch(() => {})
       const head = this.text
         ? h('div', { class: 'cw-from sel' }, icon('quote', 13), h('span', {}, `“${snip(this.text, 220)}”`))
         : h('div', { class: 'cw-from' }, icon('book', 13), h('span', {}, `Chat about ${opts.source || 'this book'} — ask anything. To ask about a passage, select it and choose “Chat about this”.`))
@@ -160,6 +160,7 @@ export class ChatWindow {
   ask(q = this.input.value.trim()) {
     if (!q) return
     this.input.value = ''; this.input.style.height = 'auto'
+    if (this.gpt && this.opts.gather) return this.#askWithSelections(q)
     if (WANTS_IMAGE.test(q)) openImageFinder({ text: q.replace(WANTS_IMAGE, ' ').trim() || this.text, context: this.text, onNote: this.opts.onNote })
     const first = !this.msgs.length
     const rule = this.gpt ? CHAT_RULE : lengthRule(this.len)
@@ -169,6 +170,25 @@ export class ChatWindow {
       ? this.#firstContent(`${this.#seed()}<text>\n${this.text}\n</text>\n\nAbout the selected text: ${q}${rule}`)
       : q + rule
     this.#send(content, q, this.gpt ? null : this.len)
+  }
+
+  /** 8.13.1 (book chat): every message picks up what you have selected in the book right now — selected text,
+   *  the AI panel's selection or lasso, Topic grabs (images + text), picked pages — and the page you are on.
+   *  It is sent again only when it changed, and the message shows what was attached. */
+  async #askWithSelections(q) {
+    if (this.busy) { this.input.value = q; return toast('Still answering — wait or press stop') }
+    let g = null
+    try { g = await this.opts.gather() } catch (e) { console.warn('gather', e) }
+    const rule = CHAT_RULE
+    const fresh = g && g.key !== this.lastGather
+    if (g) this.lastGather = g.key
+    const blocks = fresh ? g.sections.map(([title, text]) => `<${title}>\n${text}\n</${title}>`).join('\n\n') : ''
+    const intro = fresh ? `Here is what I have selected / open in the book right now. Answer from it; if I say “the selected questions”, they are in here.\n\n${blocks}\n\n` : ''
+    const text = `${intro}${q}${rule}`
+    const images = fresh ? g.images : []
+    const content = images.length ? [...images.map(d => ({ type: 'image', dataURL: d })), { type: 'text', text }] : text
+    const shown = fresh && g.labels.length ? `${q}\n📎 ${g.labels.join(' · ')}` : q
+    this.#send(content, shown, null)
   }
 
   /** Continue this conversation about another passage (right-click inside this window). */
@@ -208,7 +228,8 @@ export class ChatWindow {
   #editTurn(t) {
     if (this.busy) return toast('Still answering — wait or press stop')
     if (!this.#dropFrom(t)) return
-    this.input.value = t.display
+    this.input.value = t.display.replace(/\n📎 .*$/s, '')
+    if (t.mi === 0 || this.turns.length === 0) this.lastGather = null // re-attach the selections when the first message is edited
     this.input.dispatchEvent(new Event('input'))
     this.input.focus()
   }

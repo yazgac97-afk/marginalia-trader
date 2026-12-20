@@ -177,7 +177,7 @@ export class Reader {
       h('button', { class: 'icon-btn tool more-btn', title: 'More: read aloud, notes, highlights, view, help', onclick: e => this.moreMenu(e.currentTarget) }, icon('menu'), h('span', { class: 'tb-label' }, 'More')),
       h('span', { class: 'tb-divider' }),
       aiChip(),
-      h('button', { class: 'icon-btn tool chat-top-btn', title: 'Chat — ChatGPT-style chat about this book (to ask about a passage: select it → Chat about this)', onclick: () => openChatWindow({ book: this.book, text: '', gpt: true, source: `“${this.book?.title || 'this book'}”`, pageText: () => this.viewer?.getPageText?.(), meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label }) }) }, icon('message'), h('span', { class: 'tb-label' }, 'Chat')),
+      h('button', { class: 'icon-btn tool chat-top-btn', title: 'Chat — ChatGPT-style chat about this book (to ask about a passage: select it → Chat about this)', onclick: () => openChatWindow({ book: this.book, text: '', gpt: true, source: `“${this.book?.title || 'this book'}”`, pageText: async () => (await this.viewer?.getPageText?.())?.text || '', gather: () => this.chatGather(), meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label }) }) }, icon('message'), h('span', { class: 'tb-label' }, 'Chat')),
       h('button', { class: 'icon-btn ai-btn', title: 'AI assistant', onclick: () => this.togglePanel('ai') }, icon('sparkles'), h('span', { class: 'hide-xs' }, 'AI')))
     this.#fitToolbar(top)
     this.viewerHost = h('div', { class: 'viewer-host' })
@@ -1184,6 +1184,34 @@ export class Reader {
     this.#place(sheet, bb)
     this.lassoSheet = sheet
   }
+  /** 8.13.1: everything currently selected in this book, for the book chat. */
+  async chatGather() {
+    const sections = [], images = [], labels = []
+    const seen = new Set(), norm = t => String(t || '').replace(/\s+/g, ' ').trim()
+    const addText = (title, t, label) => { const n = norm(t); if (!n || seen.has(n)) return; seen.add(n); sections.push([title, String(t).slice(0, 40000)]); if (label) labels.push(label) }
+    // the text selected on the page (the most recent one, if it is from the last 20 minutes)
+    const live = norm(getSelection?.()?.toString?.())
+    if (live) addText('selected-text', live, 'selected text')
+    else if (this.lastSel?.text && Date.now() - (this.lastSel.at || 0) < 20 * 60e3) addText('selected-text', this.lastSel.text, 'selected text')
+    // the AI panel's selection / lasso / captured image
+    const c = this.ai?.context
+    if (c) {
+      if (c.image) { images.push(c.image); labels.push(c.kind === 'image' ? 'captured image' : 'lassoed area') }
+      if (c.text) addText(c.kind === 'selection' ? 'selected-text-ai-panel' : 'lassoed-text', c.text, c.image ? null : 'AI panel selection')
+    }
+    // Topic grabs
+    const grabs = this.grab?.items || []
+    grabs.forEach((g, i) => { if (g.image && images.length < 8) images.push(g.image); if (g.text) addText(`topic-grab-${i + 1}${g.label ? ' ' + g.label.replace(/[^\w.]+/g, '-') : ''}`, g.text) })
+    if (grabs.length) labels.push(`${grabs.length} Topic grab${grabs.length > 1 ? 's' : ''}`)
+    // picked pages
+    if (this.picked) { try { addText('picked-pages', (await this.pickText(this.picked)).slice(0, 60000), pickLabel(this.picked)) } catch {} }
+    // the page you are on
+    try { const t = (await this.viewer?.getPageText?.())?.text; if (t) { addText('current-page ' + this.locationLabel().replace(/[^\w.]+/g, '-'), t.slice(0, 15000)); labels.push(this.locationLabel()) } } catch {}
+    let hsh = 0; const str = sections.map(x => x[1]).join('|') + '#' + images.map(d => d.length + d.slice(-40)).join('|')
+    for (let i = 0; i < str.length; i++) hsh = (hsh * 31 + str.charCodeAt(i)) | 0
+    return { sections, images, labels, key: String(hsh) }
+  }
+
   /** Text of a pick (PDF pages or e-book sections), with [p. N] / [§N] markers. */
   pickText(pick, onProgress) {
     return pick.kind === 'pdf' ? this.viewer.pagesText(pick.pages, onProgress) : this.viewer.sectionsText(pick.sections, onProgress)
