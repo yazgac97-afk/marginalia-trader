@@ -1,0 +1,95 @@
+name: Test build (no release)
+
+# Test packages for a test/** branch. Nothing is published: the "latest" release stays as it is, the files are kept as
+# workflow artifacts for 30 days. Windows: the packaged app is really started and used. Android: installed on an emulator.
+on:
+  push:
+    branches: ['test/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx vitest run --reporter=verbose
+      - name: End-to-end tests (desktop, laptop, Fold, phone, Windows scaling)
+        run: npx playwright test --reporter=list
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: e2e-results, path: test-results, if-no-files-found: ignore, retention-days: 30 }
+
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - name: Build Marginalia Trader for Windows
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: |
+          set -e
+          npm ci
+          VITE_EDITION=tradermath npx vite build
+          python -m pip install --quiet pillow && python build/stamp-version.py
+          npx electron-builder --win --x64 --publish never \
+            -c.appId=com.eray.tradermath.course -c.productName="Marginalia Trader" \
+            -c.extraMetadata.productName="Marginalia Trader" -c.extraMetadata.edition=tradermath \
+            -c.directories.output=release-tradermath -c.win.icon=build/icon-tradermath-v.ico \
+            -c.nsis.installerIcon=build/icon-tradermath-v.ico -c.nsis.uninstallerIcon=build/icon-tradermath-v.ico -c.nsis.shortcutName="Marginalia Trader"
+          mv release-tradermath/win-unpacked "Marginalia Trader"
+          V=$(node -p "require('./package.json').version")
+          7z a -tzip -mx=9 "Marginalia-Trader-$V-TEST-Windows.zip" "Marginalia Trader" > /dev/null
+      - name: Start the packaged app and use it (own temporary profile)
+        run: node tests/e2e/windows-app.mjs "Marginalia Trader/Marginalia Trader.exe"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-app-screens, path: app-screens, if-no-files-found: ignore, retention-days: 30 }
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: Marginalia-Trader-*-TEST-Windows.zip, compression-level: 0, retention-days: 30 }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - run: echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+      - run: npm ci && VITE_EDITION=tradermath npx vite build && npx cap sync android
+      - name: Build the APK (debug key)
+        working-directory: android
+        env: { MARGINALIA_VERSION_CODE: "${{ github.run_number }}" }
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleTraderRelease --no-daemon --console=plain > ../gradle.log 2>&1 || { tail -n 40 ../gradle.log; exit 1; }
+          V=$(node -p "require('../package.json').version")
+          cp app/build/outputs/apk/trader/release/app-trader-release.apk "../Marginalia-Trader-$V-TEST.apk"
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: Marginalia-Trader-*-TEST.apk, compression-level: 0, retention-days: 30 }
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Install and start it on an emulator
+        id: emu
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: bash tests/e2e/android-app.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: android-app-screens, path: app-screens, if-no-files-found: ignore, retention-days: 30 }

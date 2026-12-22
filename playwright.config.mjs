@@ -12,6 +12,9 @@ export default defineConfig({
     { name: 'desktop', use: { viewport: { width: 1600, height: 1000 } } },
     { name: 'laptop', use: { viewport: { width: 1366, height: 768 } } },
     { name: 'fold', use: { viewport: { width: 884, height: 1000 }, hasTouch: true } },
+    // Windows display scaling: fewer CSS pixels at a higher device pixel ratio (1600×1000 at 125 % and 150 %). Main flow only.
+    { name: 'win125', testMatch: '**/flow.e2e.mjs', use: { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1.25 } },
+    { name: 'win150', testMatch: '**/flow.e2e.mjs', use: { viewport: { width: 1067, height: 667 }, deviceScaleFactor: 1.5 } },
     { name: 'phone', use: { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true } },
   ],
 })

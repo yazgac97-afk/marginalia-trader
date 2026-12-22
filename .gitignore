@@ -19,3 +19,4 @@ android/capacitor-cordova-android-plugins/build/
 !build/stamp-version.py
 test-results/
 playwright-report/
+app-screens/

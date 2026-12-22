@@ -117,7 +117,7 @@ export class PDFViewer extends Emitter {
     if (this.#mode === 'page' && was && was.w === w && typing) return // the on-screen keyboard must not shrink a fitted page
     this.#box = { w, h: hgt }
     this.#computeScale()
-    if (Math.abs(old - this.#scale) / old > 0.004) { this.#rescale(); this.emit('zoom', this.zoom, this.#mode) } else this.#scale = old
+    if (Math.abs(old - this.#scale) / old > 0.004) { this.#rescale(); this.emit('zoom', this.zoom) } else this.#scale = old
     if (was && was.w !== w) this.#keepInView(was)
   }
 
@@ -135,13 +135,13 @@ export class PDFViewer extends Emitter {
   setZoom(z) {
     this.#fixed = Math.max(0.25, Math.min(5, z)); this.#mode = 'fixed'
     this.#computeScale(); this.#rescale(); this.#keepInView()
-    this.emit('zoom', this.zoom, this.#mode)
+    this.emit('zoom', this.zoom)
   }
   /** 'width' | 'page' */
   setFit(mode) {
     this.#mode = mode === 'page' ? 'page' : 'width'
     this.#computeScale(); this.#rescale()
-    this.emit('zoom', this.zoom, this.#mode)
+    this.emit('zoom', this.zoom)
   }
   /** The real scale on screen now, in every mode. */
   get zoom() { return this.#scale / CSS_UNITS }

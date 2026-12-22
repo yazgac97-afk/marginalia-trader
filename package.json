@@ -1,6 +1,6 @@
 {
   "name": "marginalia",
-  "version": "8.13.1",
+  "version": "8.14.0",
   "description": "Marginalia 2 — AI book reader",
   "main": "electron/main.cjs",
   "scripts": {
@@ -11,7 +11,8 @@
     "dist:win": "vite build && electron-builder --win --x64",
     "dist:linux": "vite build && electron-builder --linux AppImage",
     "android:sync": "vite build && npx cap sync android",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "author": "Eray Yazgaç",
   "devDependencies": {

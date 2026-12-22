@@ -1,6 +1,12 @@
 // Türkçe arayüz sözlüğü (İngilizce metin → Türkçe). Kitap metni ve AI cevapları çevrilmez.
 export default {
   // 8.14
+  "No bookmarks yet.": "Henüz yer imi yok.",
+  "Press B or the bookmark button to mark a page.": "Bir sayfayı işaretlemek için B’ye ya da yer imi düğmesine bas.",
+  "No notes for this book yet.": "Bu kitap için henüz not yok.",
+  "Press N anywhere, or select text → Note. In a note: / for LaTeX, [[ to link notes, #tags, - [ ] checklists, Sketch for drawings.": "N’ye bas ya da metin seç → Not. Notta: LaTeX için /, not bağlamak için [[, #etiketler, - [ ] kontrol listesi, çizim için Karalama.",
+  "e.g. 42": "ör. 42",
+  "e.g. 50%": "ör. 50%",
   "Page size": "Sayfa boyutu",
   "Follows the space beside the panel": "Panelin yanında kalan yere uyar",
   "Fit page": "Sayfaya sığdır",

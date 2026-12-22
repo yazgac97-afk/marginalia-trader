@@ -155,7 +155,7 @@ export class Reader {
   }
 
   #build() {
-    this.titleEl = h('button', { class: 'title-stack', title: 'Full title, chapter and page', onclick: e => this.titlePop(e.currentTarget) }, h('span', { class: 'book-title' }, this.book.title), this.sectionEl = h('span', { class: 'book-section' }, ''))
+    this.titleEl = h('button', { class: 'title-stack', title: 'Full title, chapter and page', onclick: e => this.titlePop(e.currentTarget) }, h('span', { class: 'book-title' }, this.book.title), this.sectionEl = h('span', { class: 'book-section no-i18n' }, ''))
     const tool = (ic, label, title, fn, cls = '') => h('button', { class: 'icon-btn tool ' + cls, title, 'aria-label': label, onclick: fn }, icon(ic), h('span', { class: 'tb-label' }, label))
     this.snipBtn = tool('crop', 'Grab', 'Grab an area  (S)\nOr just press and hold on the page, then drag.\nImage → Text for OneNote, explain formulas, symbols, worked examples.', () => this.toggleSnip())
     this.lassoBtn = tool('lasso', 'Lasso', 'Lasso  (L)\nCircle any text or graph with a free-hand loop.', () => this.toggleLasso(), 'lasso-tool')
@@ -496,7 +496,7 @@ export class Reader {
   renderTOC() {
     this.tocEl ??= h('div', { class: 'toc-panel' })
     const build = (items, depth = 0) => items.map(it => [
-      h('button', { class: 'toc-item', style: { paddingLeft: 12 + depth * 16 + 'px' }, onclick: () => this.jump(() => this.viewer.goTo(it.target)) }, it.label || '—'),
+      h('button', { class: 'toc-item no-i18n', style: { paddingLeft: 12 + depth * 16 + 'px' }, onclick: () => this.jump(() => this.viewer.goTo(it.target)) }, it.label || '—'),
       it.subitems ? build(it.subitems, depth + 1) : null])
     const toc = this.viewer?.toc || []
     this.tocEl.replaceChildren(...(toc.length ? build(toc).flat(Infinity).filter(Boolean) : [h('div', { class: 'empty' }, 'This book has no table of contents.')]))

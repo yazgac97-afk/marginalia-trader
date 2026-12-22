@@ -185,4 +185,4 @@ export const cutOff = (page, sel) => page.evaluate(sel => {
 }, sel)
 export const toastText = page => page.locator('#toast').textContent().catch(() => '')
 export const isPhone = info => info.project.name === 'phone'
-export const isDesktop = info => ['desktop', 'laptop'].includes(info.project.name)
+export const isDesktop = info => ['desktop', 'laptop', 'win125', 'win150'].includes(info.project.name)

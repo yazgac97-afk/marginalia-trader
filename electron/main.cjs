@@ -11,6 +11,8 @@ try { EDITION = require('../package.json').edition || 'classic' } catch {}
 const APP_NAME = EDITION === 'onenote' ? 'Marginalia OneNote' : EDITION === 'tradermath' ? 'Marginalia Trader' : 'Marginalia'
 // Marginalia Trader (formerly Tradermath Course) keeps its existing data folder, so books and notes stay where they are
 if (EDITION === 'tradermath') { try { app.setPath('userData', path.join(app.getPath('appData'), 'Tradermath Course')) } catch {} }
+// automated tests run in their own empty folder, never in the user's data
+if (process.env.MARGINALIA_TEST_DATA) { try { app.setPath('userData', path.resolve(process.env.MARGINALIA_TEST_DATA)) } catch {} }
 const ICON = path.join(__dirname, EDITION === 'onenote' ? 'icon-onenote.png' : EDITION === 'tradermath' ? 'icon-tradermath.png' : 'icon.png')
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36'
 const BOOK_EXT = /\.(pdf|epub|mobi|azw3?|kf8|prc|fb2|fbz|cbz|txt|md|markdown|html?|xhtml|docx)$/i
