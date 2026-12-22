@@ -240,8 +240,9 @@ export const readerParts = {
   jump(go, anchor = null) {
     const v = this.viewer; if (!v) return
     const from = v.location(), name = this.lastInfo?.label || ''
-    // a full-screen window (exam, chat on a phone) would hide the page: it steps aside and comes back with the pill
-    const wins = [...document.querySelectorAll('.floatwin.max')].filter(w => getComputedStyle(w).display !== 'none')
+    // a window that covers most of the page (exam, chat on a phone) would hide the source: it steps aside and comes back with the pill
+    const vr = this.viewerWrap.getBoundingClientRect(), covers = w => { const r = w.getBoundingClientRect(), a = Math.max(0, Math.min(r.right, vr.right) - Math.max(r.left, vr.left)) * Math.max(0, Math.min(r.bottom, vr.bottom) - Math.max(r.top, vr.top)); return a > vr.width * vr.height * 0.45 }
+    const wins = [...document.querySelectorAll('.floatwin')].filter(w => getComputedStyle(w).display !== 'none' && (w.classList.contains('max') || covers(w)))
     wins.forEach(w => { w.style.display = 'none' })
     this.makeRoom()
     go()

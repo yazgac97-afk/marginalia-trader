@@ -7,6 +7,7 @@ import { copyText, readClipboardText } from './clip.js'
 import { settings } from '../settings.js'
 import { openImageFinder } from './images.js'
 import { makeCards } from './cards.js'
+import { uiLang } from '../i18n.js'
 
 let provider = () => ({})
 let lastSel = { text: '', at: 0, context: '', source: '' }
@@ -54,7 +55,7 @@ export function showContextMenu(info) {
     const understandIds = grouped ? ['explain', 'simplify', 'translate', 'define', 'summarize', 'images'] : null
     const quick = QUICK.filter(([id]) => (id !== 'define' || words <= 6) && (id !== 'summarize' || words >= 40) && id !== 'intuition' && (!grouped || understandIds.includes(id)))
     const chipTitle = (id, label) => id === 'translate' ? 'Translate in a window (uses your language pair)' : id === 'tutor' ? 'Start a tutor session on this passage' : label
-    if (grouped) items.push(h('div', { class: 'ctx-group' }, 'Reading'))
+    if (grouped) items.push(h('div', { class: 'ctx-group no-i18n' }, uiLang() === 'tr' ? 'Okuma' : 'Reading'))
     items.push(h('div', { class: 'ctx-grid' }, quick.map(([id, label, ic]) => h('button', { class: 'ctx-chip', title: chipTitle(id, label), onclick: e => { e.stopPropagation(); ask(id) } }, icon(ic, 14), id === 'tutor' ? 'Tutor session' : label))))
     if (grouped) {
       // 8.14: Reading · Study · Export (the first group's quick buttons are above)

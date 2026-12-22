@@ -48,6 +48,9 @@ const PATTERNS = {
     [/^Again — the (\d+) I missed$/, m => `Tekrar — bilemediğim ${m[1]} formül`],
     [/^(\d+) cards added — they come back in Daily review$/, m => `${m[1]} kart eklendi — Günlük tekrarda karşına çıkacaklar`],
     [/^(.+) · (This page|This section|Selection|Lasso|Whole book)$/, m => `${t(m[1])} · ${t(m[2])}`],
+    [/^Explain all (\d+)$/, m => `${m[1]} alanı birlikte açıkla`],
+    [/^(\d+) quotes?$/, m => `${m[1]} alıntı`],
+    [/^(\d{4}-\d\d-\d\d): (0 min|<1 min)$/, m => `${m[1]}: ${dur(m[2])}`],
     // 8.14: one name for a page — “Book p. 4 · PDF 9/96” → “Kitap s. 4 · PDF 9/96”, alone or inside a longer line
     [/^([\s\S]*?)Book p\. (\S+) · PDF (\d+\/\d+)([\s\S]*)$/, m => `${m[1] ? tail(m[1]) : ''}Kitap s. ${m[2]} · PDF ${m[3]}${m[4] ? tail(m[4]) : ''}`],
     [/^(Back to |→ |Go to )(PDF \d+\/\d+)$/, m => ({ 'Back to ': 'Geri dön: ', '→ ': '→ ', 'Go to ': 'Git: ' }[m[1]] + m[2])],
