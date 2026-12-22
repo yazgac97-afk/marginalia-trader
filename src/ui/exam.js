@@ -103,17 +103,23 @@ Reply with ONLY a JSON array:
       if ((per || total) && t <= 0) { if (per && i < ex.qs.length - 1) { save(); show(i + 1) } else finish() }
     }, 250)
     const save = () => { ex.times[i] += (Date.now() - qStart) / 1000; qStart = Date.now(); persist(ex) }
+    // 8.14: one tap, one key press, one step. A move belongs to the question it was made on; the second half of a double tap
+    // (event.detail 2) and a held key (event.repeat, below) are not a new decision.
+    const again = ev => (ev?.detail || 0) > 1
+    const move = (from, to, ev = null) => { if (ex.finished || i !== from || again(ev)) return false; save(); show(to); return true }
     const show = k => {
       i = k; qStart = Date.now()
+      const at = k; let taken = false
       const q = ex.qs[i]
       prog.firstChild.style.width = (i / ex.qs.length * 100) + '%'
       nav.replaceChildren(...ex.qs.map((_, j) => h('button', { class: 'exam-dot' + (j === i ? ' cur' : '') + (ex.answers[j] != null && ex.answers[j] !== '' ? ' done' : ''), onclick: () => { save(); show(j) } }, String(j + 1))))
-      const choose = v => {
-        if (ex.finished) return
-        ex.answers[i] = v; persist(ex)
+      const choose = (v, ev) => {
+        if (ex.finished || i !== at || taken || again(ev)) return
+        taken = true
+        ex.answers[at] = v; persist(ex)
         if (ex.practice && (q.type === 'mc' || q.type === 'tf')) return reveal()
         card.querySelectorAll('.exam-opt').forEach((b, j) => b.classList.toggle('on', j === v))
-        setTimeout(() => { if (i < ex.qs.length - 1) { save(); show(i + 1) } }, 260)
+        if (at < ex.qs.length - 1) setTimeout(() => move(at, at + 1), 260); else taken = false // the last answer can still be changed
       }
       const reveal = () => {
         card.querySelectorAll('.exam-opt').forEach((b, j) => { b.disabled = true; b.classList.toggle('right', j === +q.answer); b.classList.toggle('wrong', j === ex.answers[i] && j !== +q.answer) })
@@ -121,18 +127,34 @@ Reply with ONLY a JSON array:
       }
       const head = h('div', { class: 'exam-qhead' }, h('span', { class: 'tag' }, `${i + 1} / ${ex.qs.length}`), h('span', { class: 'muted small' }, q.topic || ''))
       let ctrl
-      if (q.type === 'mc' || q.type === 'tf') ctrl = h('div', { class: 'exam-opts' }, q.options.map((o, j) => h('button', { class: 'exam-opt' + (ex.answers[i] === j ? ' on' : ''), onclick: () => choose(j) }, h('kbd', {}, String(j + 1)), md(o))))
+      if (q.type === 'mc' || q.type === 'tf') ctrl = h('div', { class: 'exam-opts' }, q.options.map((o, j) => h('button', { class: 'exam-opt' + (ex.answers[i] === j ? ' on' : ''), onclick: e => choose(j, e) }, h('kbd', {}, String(j + 1)), md(o))))
       else {
         const ta = h('textarea', { class: 'input exam-ta', rows: 4, placeholder: q.type === 'calc' ? 'Your answer (number or formula; LaTeX ok)…' : 'Your answer…', oninput: e => { ex.answers[i] = e.target.value; persistSoon(ex) } }, ex.answers[i] || '')
         ctrl = h('div', {}, ta, h('div', { class: 'row' }, h('div', { class: 'spacer' }), ex.practice ? h('button', { class: 'btn', onclick: () => card.append(h('div', { class: 'exam-expl' }, h('b', {}, 'Model answer: '), md(q.answer), md(q.explanation || ''))) }, 'Show answer') : null,
-          h('button', { class: 'btn primary', onclick: () => { save(); i < ex.qs.length - 1 ? show(i + 1) : finish() } }, i < ex.qs.length - 1 ? 'Next →' : 'Finish')))
+          h('button', { class: 'btn primary', onclick: e => { at < ex.qs.length - 1 ? move(at, at + 1, e) : !again(e) && finish() } }, i < ex.qs.length - 1 ? 'Next →' : 'Finish')))
         setTimeout(() => ta.focus(), 30)
       }
       card.replaceChildren(head, md(q.q), ctrl,
-        h('div', { class: 'row exam-foot' }, i > 0 ? h('button', { class: 'btn small', onclick: () => { save(); show(i - 1) } }, '← Back') : null, h('div', { class: 'spacer' }),
-          i < ex.qs.length - 1 ? h('button', { class: 'btn small', onclick: () => { save(); show(i + 1) } }, 'Skip →') : null))
+        h('div', { class: 'row exam-foot' }, i > 0 ? h('button', { class: 'btn small', onclick: e => move(at, at - 1, e) }, '← Back') : null, h('div', { class: 'spacer' }),
+          at < ex.qs.length - 1 ? h('button', { class: 'btn small', onclick: e => move(at, at + 1, e) }, 'Skip →') : null))
+      if ((q.type === 'mc' || q.type === 'tf') && (document.activeElement === document.body || body.contains(document.activeElement))) card.focus({ preventScroll: true }) // the next key belongs to this question, not to the book
     }
-    card.addEventListener('keydown', e => { if (e.target.tagName === 'TEXTAREA') return; const n = +e.key; if (n >= 1 && n <= 4) card.querySelectorAll('.exam-opt')[n - 1]?.click() })
+    // ↑ ↓ choose, Enter confirms, 1–4 answer at once, ← → previous / next question. Held keys do nothing.
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.repeat) return e.preventDefault()
+      if (e.target.tagName === 'TEXTAREA') return
+      const opts = [...card.querySelectorAll('.exam-opt')], n = +e.key
+      if (e.repeat && !/^Arrow(Up|Down)$/.test(e.key)) return e.preventDefault()
+      if (n >= 1 && n <= opts.length) { e.preventDefault(); return opts[n - 1].click() }
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && opts.length) {
+        e.preventDefault()
+        const cur = opts.findIndex(o => o.classList.contains('focus')), nx = cur < 0 ? (e.key === 'ArrowDown' ? 0 : opts.length - 1) : (cur + (e.key === 'ArrowDown' ? 1 : -1) + opts.length) % opts.length
+        opts.forEach((o, j) => o.classList.toggle('focus', j === nx)); return opts[nx].focus({ preventScroll: true })
+      }
+      if (e.key === 'Enter' && e.target === card) { const f = opts.find(o => o.classList.contains('focus') || o.classList.contains('on')); if (f) { e.preventDefault(); f.click() } }
+      if (e.key === 'ArrowRight' && i < ex.qs.length - 1) { e.preventDefault(); move(i, i + 1) }
+      if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); move(i, i - 1) }
+    })
     card.tabIndex = 0
     show(0); setTimeout(() => card.focus(), 50)
     async function finish() {

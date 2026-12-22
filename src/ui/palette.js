@@ -25,7 +25,8 @@ export function openPalette(getCommands) {
     const rec = recent()
     const key = c => `${c.label} ${c.group || ''} ${t(c.label)} ${c.keywords || ''}`
     const sc = c => Math.max(score(c.label + ' ' + (c.group || ''), q), score(t(c.label), q), q.split(/\s+/).length > 1 ? score(key(c), q.split(/\s+/)[0]) : 0)
-    const rank = c => c.always ? 9 : c.fallback ? -1 : sc(c) + (rec.includes(c.label) ? 1.5 - rec.indexOf(c.label) * 0.1 : 0)
+    const whole = c => { const l = c.label.toLowerCase(), tl = t(c.label).toLowerCase(); return q && (l === q || tl === q) ? 2 : q && (l.includes(q) || tl.includes(q)) ? 1 : 0 } // the full phrase beats a match on its first word
+    const rank = c => c.always ? 9 : c.fallback ? -1 : sc(c) + whole(c) + (rec.includes(c.label) ? 1.5 - rec.indexOf(c.label) * 0.1 : 0)
     items = all.filter(c => c.always || c.fallback || sc(c) > 0)
       .sort((a, b) => rank(b) - rank(a)).slice(0, 60)
     sel = Math.min(sel, Math.max(0, items.length - 1))

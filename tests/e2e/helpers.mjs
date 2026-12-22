@@ -114,7 +114,7 @@ export const pdfPage = page => page.evaluate(() => window.marginalia.reader.view
 /** Select the formula line (a real DOM range from a real mouse drag on desktop, a real range on touch). */
 export async function selectFormula(page, { touch = false, text = FORMULA } = {}) {
   const span = page.locator('.textLayer span', { hasText: text }).first()
-  await span.scrollIntoViewIfNeeded()
+  await span.scrollIntoViewIfNeeded(); await settle(page); await page.evaluate(() => { getSelection().removeAllRanges(); window.marginalia.reader.lastSel = null }); await page.waitForTimeout(260)
   const b = await span.boundingBox()
   if (!touch) {
     await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down()

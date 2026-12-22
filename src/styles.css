@@ -1745,7 +1745,7 @@ div.cite { display: flex; flex-direction: column; gap: 10px; }
 .hl-dot.ul { background: transparent !important; border-bottom: 3px solid #f5c400; border-radius: 0; height: 10px; }
 #toast .toast-act { margin-left: 14px; background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 2px 4px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#toast.show { pointer-events: auto; } #toast .toast-act { pointer-events: auto; }
+#toast .toast-act { pointer-events: auto; }
 
 /* ===== 8.4 AI panel: source chip, common actions, searchable tools, answer source ===== */
 .src-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 10px; border-radius: 999px; background: rgba(91,134,255,.12); border: 1px solid rgba(91,134,255,.35); color: #c9d6ff; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2298,7 +2298,7 @@ button.title-stack:hover { background: color-mix(in srgb, var(--fg) 6%, transpar
 .flash-mark { background: rgba(245, 160, 0, .28); box-shadow: 0 0 0 2px rgba(240, 125, 26, .75); animation: flash-in .5s ease; }
 .flash-mark.whole { background: none; }
 @keyframes flash-in { from { opacity: 0; } }
-.back-pill { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 12; display: flex; max-width: calc(100% - 24px); background: #1c1c22; color: #f0f0f5; border: 1px solid #3a3a46; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.4); overflow: hidden; }
+.back-pill { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 12; display: flex; max-width: calc(100% - 24px); background: #1c1c22; color: #f0f0f5; border: 1px solid #3a3a46; border-radius: 999px; box-shadow: 0 8px 24px rgba(0,0,0,.4); overflow: hidden; }
 .back-pill button { border: 0; background: none; color: inherit; font: 500 13px/1.2 var(--ui); min-height: 40px; cursor: pointer; display: flex; align-items: center; gap: 6px; padding: 0 14px; white-space: nowrap; min-width: 0; }
 .back-pill .bp-go span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .back-pill .bp-x { padding: 0 13px 0 10px; border-left: 1px solid #3a3a46; }
@@ -2310,3 +2310,19 @@ button.title-stack:hover { background: color-mix(in srgb, var(--fg) 6%, transpar
 /* dragging over the bars must not select their labels; the book, answers and notes stay selectable */
 .topbar, .bottombar, .panel-tabs, .snip-top, .snip-tools, .snip-opts, .snip-step, .thread-tools, .ai-console, .topic-tray, .rail, .menu-pop, .back-pill, .sheet-handle, .ai-ask-label { -webkit-user-select: none; user-select: none; }
 .topbar input, .bottombar input, .ai-console input, .menu-pop input, .snip-top input, .panel-tabs input { -webkit-user-select: text; user-select: text; }
+
+/* 8.14 library: every card is as tall as its row; two lines are kept for the title, status and menu sit at the bottom */
+.grid:not(.as-list) .book-card { display: flex; flex-direction: column; }
+.grid:not(.as-list) .book-meta { flex: 1; display: flex; flex-direction: column; }
+.grid:not(.as-list) .bm-title { min-height: 2.5em; }
+.grid:not(.as-list) .bm-foot { margin-top: auto; padding-top: 2px; }
+.stat-zero { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; border: 0; background: none; color: var(--fg); font: inherit; font-size: 13.5px; padding: 6px 0; cursor: pointer; text-align: left; }
+.snip-start { gap: 8px; margin: 4px 0; } .snip-start .btn { min-height: 44px; }
+.topic-next { display: flex; gap: 8px; padding: 2px 12px 8px; } .topic-next .btn { min-height: 36px; }
+.grab-prev { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.grab-prev img { max-height: 64px; max-width: 150px; border-radius: 6px; background: #fff; border: 1px solid var(--line); object-fit: contain; }
+.walk-foot .btn[disabled] { opacity: .4; }
+.exam-opt.focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* the selection menu: every tile shows its name; on a phone three columns */
+@media (max-width: 640px) { .sel-popup.compact .sp-compact { grid-template-columns: repeat(3, 1fr) !important; } }
+#toast, #toast.show { pointer-events: none; } #toast .toast-act { pointer-events: auto; }

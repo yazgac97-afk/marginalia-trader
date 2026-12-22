@@ -51,17 +51,18 @@ export function showContextMenu(info) {
     items.push(item('message', 'Chat about this', () => { done(); provider().beforeOpen?.(); openChatWindow({ book: provider().book?.() || null, text, context: info.context || '', source: info.source || (meta.title ? `“${meta.title}”` : ''), meta: () => provider().meta?.() || {}, onNote: provider().onNote, gpt: true }) }))
     const grouped = info.extras?.some(x => x[3])
     // 8.3: tasks, not a flat list — Understand · Save · Work with source
-    const understandIds = grouped ? ['explain', 'simplify', 'example', 'translate', 'define', 'summarize', 'mnemonic', 'images'] : null
+    const understandIds = grouped ? ['explain', 'simplify', 'translate', 'define', 'summarize', 'images'] : null
     const quick = QUICK.filter(([id]) => (id !== 'define' || words <= 6) && (id !== 'summarize' || words >= 40) && id !== 'intuition' && (!grouped || understandIds.includes(id)))
     const chipTitle = (id, label) => id === 'translate' ? 'Translate in a window (uses your language pair)' : id === 'tutor' ? 'Start a tutor session on this passage' : label
-    if (grouped) items.push(h('div', { class: 'ctx-group' }, 'Understand'))
+    if (grouped) items.push(h('div', { class: 'ctx-group' }, 'Reading'))
     items.push(h('div', { class: 'ctx-grid' }, quick.map(([id, label, ic]) => h('button', { class: 'ctx-chip', title: chipTitle(id, label), onclick: e => { e.stopPropagation(); ask(id) } }, icon(ic, 14), id === 'tutor' ? 'Tutor session' : label))))
     if (grouped) {
-      for (const [g, title] of [['save', 'Save'], ['source', 'Work with source']]) {
+      // 8.14: Reading · Study · Export (the first group's quick buttons are above)
+      for (const [g, title] of [['reading', ''], ['study', 'Study'], ['export', 'Export']]) {
         const xs = info.extras.filter(x => x[3] === g)
-        if (g === 'save') xs.push(['cards', 'Make flashcards', () => ask('cards'), 'save'])
+        if (g === 'study') xs.push(['calc', 'Worked example', () => ask('example'), g], ['feather', 'Memory hook', () => ask('mnemonic'), g], ['cards', 'Make flashcards', () => ask('cards'), g])
         if (!xs.length) continue
-        items.push(h('div', { class: 'ctx-group' }, title))
+        if (title) items.push(h('div', { class: 'ctx-group' }, title))
         xs.forEach(([ic, label, fn]) => items.push(item(ic, label, () => { done(); fn() })))
       }
     } else if (info.extras?.length) { items.push(sep()); info.extras.forEach(([ic, label, fn]) => items.push(item(ic, label, () => { done(); fn() }))) }
@@ -94,6 +95,7 @@ export function showContextMenu(info) {
   const W = win.innerWidth, H = win.innerHeight, r = menu.getBoundingClientRect()
   menu.style.left = Math.max(6, Math.min(info.x, W - r.width - 6)) + 'px'
   menu.style.top = Math.max(6, info.y + r.height > H - 6 ? Math.max(6, info.y - r.height) : info.y) + 'px'
+  if (info.dockBelow != null) Object.assign(menu.style, { left: '8px', right: '8px', width: 'auto', maxWidth: 'none', top: 'auto', bottom: '8px', maxHeight: Math.max(240, H - info.dockBelow - 20) + 'px', overflowY: 'auto' })
   const away = e => { if (!menu.contains(e.target)) done() }
   const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done() } }
   const off = () => { doc.removeEventListener('pointerdown', away, true); doc.removeEventListener('keydown', key, true); win.removeEventListener('blur', done); win.removeEventListener('resize', done) }

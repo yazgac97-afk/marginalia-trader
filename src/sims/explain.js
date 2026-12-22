@@ -7,7 +7,7 @@ import { bs, carryF, nice, fmt } from './math.js'
 const pct = v => v / 100
 const R = String.raw
 const carryTex = p => p.mode === 'lin' ? R`F = S\,\bigl(1 + (r-q)\,T\bigr)` : R`F = S\,e^{(r-q)\,T}`
-const ptsOf = p => (p.mode === 'lin' ? 2 : 1)
+const ptsOf = () => 2 // 8.14: the same rounding as the readouts
 
 export const EXPLAIN = {
   // ───────────────────────── futures & carry ─────────────────────────

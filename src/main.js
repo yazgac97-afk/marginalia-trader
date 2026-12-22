@@ -138,11 +138,25 @@ class Shell {
         await db.putNote({ id: uid(), bookId: null, bookTitle: '', title: '', body: md || '', excerpt: '', image: c?.image || null, tags: ['grab'], createdAt: Date.now(), updatedAt: Date.now() })
         toast('Saved to Notebook')
       },
+      onPickBook: () => this.pickBookForArea(),
     })
     const top = h('header', { class: 'topbar' }, h('h2', { class: 'screen-title' }, 'Topic'),
       h('span', { class: 'muted small hide-xs' }, 'Grab screens, images or pasted pictures — they form one topic you can ask about'))
     this.mount(h('div', { class: 'screen grab-screen' }, top, h('div', { class: 'grab-wrap' }, this.grabStudio.el)), 'grab')
     if (cap) this.grabStudio.load(cap)
+  }
+  /** Topic without an open book: choose the book, then drag over the area. What you collected so far comes along. */
+  async pickBookForArea() {
+    const books = (await db.books()).filter(b => !b.stub)
+    if (!books.length) { toast('Your library is empty — add a book first'); return this.showLibrary() }
+    const m = modal({ title: 'From which book?', body: h('div', { class: 'menu-list' }, books.slice(0, 200).map(b => h('button', { class: 'menu-item book-choice', onclick: async () => {
+      m.close()
+      const carry = this.grabStudio?.items?.slice() || []
+      await this.openBook(b.id)
+      const r = this.reader; if (!r?.viewer) return
+      if (carry.length && !r.grab.items.length) r.grab.restoreItems(carry)
+      r.toggleSnip(true)
+    } }, icon('book', 16), h('span', { class: 'no-i18n' }, b.title)))) })
   }
   /** A screen grab arrived from the desktop shell (Ctrl+Shift+Space or the Screen button). */
   onScreenGrab({ image }) {

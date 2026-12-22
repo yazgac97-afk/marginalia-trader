@@ -73,7 +73,9 @@ export class PDFViewer extends Emitter {
     this.#resizeObs.observe(this.#scroll)
     this.#setupZoomGestures()
     document.addEventListener('selectionchange', this.#onSelChange)
-    this.#scroll.addEventListener('pointerdown', () => { this.#tapAt = Date.now(); this.#lastLoc = null; if (this.#keepOn) this.dropKept() }, true)
+    document.addEventListener('selectionchange', this.#guardRange)
+    window.addEventListener('pointerup', this.#endDrag); window.addEventListener('blur', this.#endDrag)
+    this.#scroll.addEventListener('pointerdown', e => { this.#dragging = e.button === 0; this.#tapAt = Date.now(); this.#lastLoc = null; if (this.#keepOn) this.dropKept() }, true)
     this.#scroll.addEventListener('wheel', () => { this.#lastLoc = null }, { passive: true })
     this.#loadOutline()
     if (TRADERMATH) import('../sims/index.js').then(async m => { const man = await m.loadManifest(this.#pdf); if (man) this.simCount = m.attachButtons(this.#pages, man) }).catch(e => console.warn('sims', e))
@@ -187,6 +189,7 @@ export class PDFViewer extends Emitter {
       if (entry.cancelled) return
       entry.textLayer = new pdfjs.TextLayer({ textContentSource: tc, container: textDiv, viewport: vp })
       await entry.textLayer.render()
+      const end = document.createElement('div'); end.className = 'endOfContent'; textDiv.append(end)
       this.#drawHighlights(i); this.#drawKeep(i)
       if (this.#searchTerm) this.#markSearch(i)
       this.#evict()
@@ -492,6 +495,33 @@ export class PDFViewer extends Emitter {
       this.emit('selection', { text, anchor, rect: bounds, context })
     }, 220)
   }
+  // 8.14: let go of the mouse a little past the end of a line and the browser used to take every line below as well
+  // (the letters are separate absolutely placed boxes). As in the standard PDF viewer, an invisible block moves right behind
+  // the last selected piece while you drag, so the selection ends where the pointer is.
+  #dragging = false; #prevRange = null
+  #guardRange = () => {
+    const sel = document.getSelection()
+    if (!this.#dragging || !sel?.rangeCount || sel.isCollapsed) return
+    const range = sel.getRangeAt(0), prev = this.#prevRange
+    const start = !!prev && (range.compareBoundaryPoints(Range.END_TO_END, prev) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prev) === 0)
+    let a = start ? range.startContainer : range.endContainer
+    if (a.nodeType === 3) a = a.parentNode
+    if (!start && range.endOffset === 0) {
+      do { while (a && !a.previousSibling) a = a.parentNode; a = a?.previousSibling } while (a && !a.childNodes.length)
+    }
+    const layer = a?.parentElement?.closest('.textLayer')
+    if (!layer || !this.#root.contains(layer)) return
+    this.#pagesEl.querySelectorAll('.textLayer').forEach(t => t.classList.toggle('selecting', range.intersectsNode(t)))
+    const end = layer.querySelector('.endOfContent')
+    if (end) { end.style.userSelect = 'text'; end.style.width = '100%'; end.style.height = '100%'; a.parentElement.insertBefore(end, start ? a : a.nextSibling) }
+    this.#prevRange = range.cloneRange()
+  }
+  #endDrag = () => {
+    if (!this.#dragging) return
+    this.#dragging = false; this.#prevRange = null
+    this.#pagesEl.querySelectorAll('.textLayer.selecting').forEach(t => { t.classList.remove('selecting') })
+    this.#pagesEl.querySelectorAll('.endOfContent').forEach(e => { e.style.cssText = ''; const l = e.closest('.textLayer'); if (l?.lastElementChild !== e) l.append(e) })
+  }
   #pageAt(x, y) {
     for (const i of this.#rendered.keys()) {
       const r = this.#pages[i].el.getBoundingClientRect()
@@ -721,7 +751,8 @@ export class PDFViewer extends Emitter {
   setTypography() {}
 
   destroy() {
-    document.removeEventListener('selectionchange', this.#onSelChange)
+    document.removeEventListener('selectionchange', this.#onSelChange); document.removeEventListener('selectionchange', this.#guardRange)
+    window.removeEventListener('pointerup', this.#endDrag); window.removeEventListener('blur', this.#endDrag)
     this.#io?.disconnect()
     this.#resizeObs?.disconnect(); clearTimeout(this._rz); clearTimeout(this._rzEnd); clearTimeout(this._flT)
     for (const i of [...this.#rendered.keys()]) this.#unrender(i)

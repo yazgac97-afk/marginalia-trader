@@ -19,18 +19,25 @@ export async function openExplainWalk(app, startId) {
   const filterSel = h('select', { class: 'mini-select', onchange: e => { filter = e.target.value; list = filter === 'underline' ? all.filter(q => q.style === 'underline') : filter === 'unexplained' ? all.filter(q => !q.explanation) : all; i = 0; show() } },
     [['all', 'All highlights'], ['underline', 'Underlines only'], ['unexplained', 'Not yet explained']].map(([v, l]) => h('option', { value: v }, l)))
   const close = () => { ctrl?.abort(); wrap.remove(); app.refreshHighlights(); if (app.panelName === 'quotes') app.quotes.render() }
+  let foot
+  // 8.14: moving buttons only when there is somewhere to go; they stop at both ends
+  const prevB = h('button', { class: 'btn', onclick: () => { if (i > 0) { i--; show() } } }, icon('chevL', 16), ' Previous')
+  const nextB = h('button', { class: 'btn primary', onclick: () => { if (i < list.length - 1) { i++; show() } } }, 'Next ', icon('chevR', 16))
+  const drop = async q => {
+    const copy = { ...q }, at = all.indexOf(q)
+    await db.deleteQuote(q.id)
+    all = all.filter(x => x !== q); list = list.filter(x => x !== q); i = Math.max(0, Math.min(i, list.length - 1)); show()
+    app.refreshHighlights()
+    toast('Highlight deleted', 7000, { label: 'Undo', run: async () => { await db.putQuote(copy); app.refreshHighlights(); if (!wrap.isConnected) return; all.splice(at, 0, copy); filterSel.dispatchEvent(new Event('change')); i = Math.max(0, list.indexOf(copy)); show() } })
+  }
   const wrap = h('div', { class: 'walk-wrap' },
     h('div', { class: 'walk' },
       h('header', { class: 'walk-head' }, icon('sparkles', 18), h('b', {}, 'Explain one by one'), counter, h('div', { class: 'spacer' }), filterSel, iconBtn('x', 'Close (Esc)', close)),
       stage,
-      h('footer', { class: 'walk-foot' },
-        h('button', { class: 'btn', onclick: () => { if (i > 0) { i--; show() } } }, icon('chevL', 16), ' Previous'),
-        h('div', { class: 'spacer' }),
-        h('span', { class: 'muted small hide-xs' }, '← → to move · Esc to close'),
-        h('div', { class: 'spacer' }),
-        h('button', { class: 'btn primary', onclick: () => { if (i < list.length - 1) { i++; show() } else close() } }, 'Next ', icon('chevR', 16)))))
+      foot = h('footer', { class: 'walk-foot' })))
   const keys = e => {
     if (!wrap.isConnected) return document.removeEventListener('keydown', keys)
+    if (document.querySelector('.modal-wrap')) return
     if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return
     if (e.key === 'ArrowRight') { e.preventDefault(); if (i < list.length - 1) { i++; show() } }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); if (i > 0) { i--; show() } }
@@ -60,7 +67,14 @@ export async function openExplainWalk(app, startId) {
 
   function show() {
     counter.textContent = list.length ? `${i + 1} / ${list.length}` : ''
-    if (!list.length) { stage.replaceChildren(h('div', { class: 'empty big' }, h('h3', {}, 'Nothing here yet'), h('p', { class: 'muted' }, 'Select text and tap “Underline” or a colour to save it, then come back.'))); return }
+    ctrl?.abort()
+    if (!list.length) {
+      stage.replaceChildren(h('div', { class: 'empty big' }, h('h3', {}, all.length ? 'Nothing matches this filter' : 'No highlights yet'), h('p', { class: 'muted' }, all.length ? 'Choose “All highlights” above.' : 'Select a passage in the book and choose Highlight. Then this walks you through them, one by one.')))
+      foot.replaceChildren(h('div', { class: 'spacer' }), h('button', { class: 'btn primary', onclick: close }, icon('book', 16), ' Back to the book and select text'), h('div', { class: 'spacer' }))
+      return
+    }
+    prevB.disabled = i === 0; nextB.disabled = i === list.length - 1
+    foot.replaceChildren(...(list.length > 1 ? [prevB, h('div', { class: 'spacer' }), h('span', { class: 'muted small hide-xs' }, '← → to move · Esc to close'), h('div', { class: 'spacer' }), nextB] : [h('div', { class: 'spacer' }), h('button', { class: 'btn', onclick: close }, 'Back to the book'), h('div', { class: 'spacer' })]))
     const q = list[i]
     const out = h('div', { class: 'md walk-out' })
     stage.replaceChildren(
@@ -75,7 +89,8 @@ export async function openExplainWalk(app, startId) {
         h('button', { class: 'btn', onclick: () => explain(q, out, true) }, icon('refresh', 15), ' Explain again'),
         h('button', { class: 'btn', onclick: () => { close(); app.ai.setContext({ kind: 'selection', text: q.text, image: q.image, anchor: q.anchor }); app.openPanel('ai'); app.ai.input.focus() } }, icon('sparkles', 15), ' Ask a follow-up'),
         h('button', { class: 'btn', onclick: () => q.explanation && copyForOneNote(`> ${q.text}\n\n${q.explanation}`) }, icon('copy', 15), ' Copy for OneNote'),
-        h('button', { class: 'btn', onclick: () => { close(); app.notes.edit(null, { excerpt: q.text, image: q.image, anchor: q.anchor, label: q.label, body: q.explanation || '' }) } }, icon('note', 15), ' Save as note')))
+        h('button', { class: 'btn', onclick: () => { close(); app.notes.edit(null, { excerpt: q.text, image: q.image, anchor: q.anchor, label: q.label, body: q.explanation || '' }) } }, icon('note', 15), ' Save as note'),
+        h('button', { class: 'btn', title: 'Delete highlight', 'aria-label': 'Delete highlight', onclick: () => drop(q) }, icon('trash', 15))))
     explain(q, out)
   }
   show()

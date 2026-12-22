@@ -1,0 +1,46 @@
+// B1 · selected text: Explain, Translate, Highlight and More at once; More keeps the selection; one set of handlers.
+import { test, expect, openBookAt, selectFormula, selectionVisible, cutOff, settle, FORMULA, gotoPdf, isPhone, isDesktop } from './helpers.mjs'
+const touch = info => !isDesktop(info)
+
+test('B1.1 a real selection opens a menu on screen with Explain, Translate, Highlight, More', async ({ page }, info) => {
+  await openBookAt(page, 9)
+  const text = await selectFormula(page, { touch: touch(info) }); expect(text, 'exactly the line that was dragged over').toBe(FORMULA)
+  const pop = page.locator('.sel-popup'); await expect(pop).toBeVisible()
+  const first = await pop.locator('.sp-compact .sp-t').allInnerTexts()
+  expect(first.map(t => t.trim()).slice(0, 3)).toEqual(['Explain', 'Translate', 'Highlight']); expect(first.join('|')).toMatch(/More/)
+  expect(await cutOff(page, '.sel-popup .sp-t')).toEqual([])
+})
+test('B1.2 Explain and Translate run with one tap; Highlight stores the passage', async ({ page, ai }, info) => {
+  await openBookAt(page, 9); await selectFormula(page, { touch: touch(info) })
+  await page.locator('.sel-popup .sp-t', { hasText: 'Translate' }).click(); await expect.poll(() => ai.calls.length).toBe(1); expect(ai.calls[0].last).toContain('SE = sqrt')
+  await page.keyboard.press('Escape'); await gotoPdf(page, 9); await selectFormula(page, { touch: touch(info) }); await page.locator('.sel-popup .sp-t', { hasText: 'Explain' }).click()
+  await page.waitForSelector('text=LAST-PARAGRAPH'); expect(ai.calls.at(-1).last).toContain('SE = sqrt'); expect(await page.evaluate(() => window.marginalia.reader.ai.messages.at(-1).source)).toMatch(/PDF 9\/96/)
+  await page.evaluate(() => window.marginalia.reader.closePanel()); await gotoPdf(page, 9); await selectFormula(page, { touch: touch(info) })
+  await page.locator('.sel-popup .sp-t', { hasText: 'Highlight' }).click()
+  await expect.poll(() => page.evaluate(async () => { const { db } = await import('/src/db.js'); return (await db.quotes(window.marginalia.reader.book.id)).map(q => [q.anchor.page, q.text, q.label]) })).toEqual([[8, expect.stringContaining('SE = sqrt'), expect.stringContaining('PDF 9/96')]])
+})
+test('B1.3 More: the selection stays, the menu fits and is grouped by Reading, Study, Export', async ({ page }, info) => {
+  await openBookAt(page, 9); await selectFormula(page, { touch: touch(info) })
+  await page.locator('.sel-popup .sp-more').click()
+  const m = page.locator('.ctx-menu'); await expect(m).toBeVisible()
+  expect((await m.locator('.ctx-group').allInnerTexts()).map(t => t.toLowerCase())).toEqual(['reading', 'study', 'export'])
+  expect(await selectionVisible(page)).toEqual({ ok: true, why: '' })
+  const b = await m.boundingBox(), v = page.viewportSize(); expect(b.y).toBeGreaterThanOrEqual(0); expect(b.y + b.height).toBeLessThanOrEqual(v.height + 1); expect(b.x + b.width).toBeLessThanOrEqual(v.width + 1)
+  await m.locator('.ctx-item, .ctx-chip', { hasText: 'Add to topic' }).click()
+  await expect.poll(() => page.evaluate(() => window.marginalia.reader.grab.items.map(i => i.text).join())).toContain('SE = sqrt')
+})
+test('B1.4 the command palette offers the same commands for the selection, with the same handlers', async ({ page }, info) => {
+  test.skip(touch(info), 'keyboard')
+  await openBookAt(page, 9); await selectFormula(page)
+  await page.keyboard.press('Control+k'); await page.fill('.palette-input', 'Copy with citation')
+  await expect(page.locator('.palette-item').first()).toContainText('Copy with citation')
+  await page.fill('.palette-input', 'Add to topic'); await page.keyboard.press('Enter')
+  await expect.poll(() => page.evaluate(() => window.marginalia.reader.grab.items.length)).toBe(1)
+})
+test('B1.5 a page without text offers area select instead', async ({ page }, info) => {
+  await openBookAt(page, 12)
+  const b = await page.locator('.pdf-page[data-i="11"]').boundingBox()
+  await page.mouse.move(b.x + b.width * .2, b.y + b.height * .3); await page.mouse.down(); await page.mouse.move(b.x + b.width * .6, b.y + b.height * .4, { steps: 6 }); await page.mouse.up()
+  const act = page.locator('#toast .toast-act'); await expect(act).toBeVisible(); await act.click()
+  expect(await page.evaluate(() => window.marginalia.reader.snipper.active)).toBe(true)
+})

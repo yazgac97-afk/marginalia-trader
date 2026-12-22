@@ -249,10 +249,20 @@ export class Reader {
       this.sectionEl.textContent = info.section || ''
       if (document.activeElement !== this.slider) this.slider.value = info.fraction
       save(info)
-      this.hideSelectionPopup()
+      // 8.14: the menu closes when you really move away — not on a late message about a move made before you selected
+      const at = this.selPop?._at
+      if (!at || this.book.format !== 'pdf' || Math.abs(at.top - v.element.scrollTop) > 40 || at.zoom !== v.zoom) this.hideSelectionPopup()
     })
     v.on('selection', sel => { if (sel) this.lastSel = { ...sel, at: Date.now() }; sel ? this.showSelectionPopup(sel) : this.hideSelectionPopup() })
     v.on('highlight-click', q => openHighlightMenu(this, q))
+    if (v.textAt) { // a scanned page has nothing to select: say so once per drag, and offer the tool that works
+      let d = null
+      this.viewerHost.addEventListener('pointerdown', e => { d = e.pointerType === 'touch' || e.button !== 0 || e.target.closest('button, a, .hl') ? null : { x: e.clientX, y: e.clientY } }, true)
+      this.viewerHost.addEventListener('pointerup', e => {
+        if (!d || this.snipper?.active || this.snipper?.recent || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 24) return
+        if (v.textAt(d.x, d.y) === false) toast('This page has no selectable text', 7000, { label: 'Select an area', run: () => this.toggleSnip(true) })
+      }, true)
+    }
     v.on('keydown', e => this.#onKey(e))
     v.on('doc', ({ doc, offset }) => {
       this.snipper?.watch(doc, offset)
@@ -714,25 +724,46 @@ export class Reader {
 
   // ------------------------------------------------------------------ right-click / Ask AI windows
   aiMeta() { return { title: this.book?.title, author: this.book?.author, mathMode: this.book?.mathMode, litMode: this.book?.litMode, litKind: this.book?.litKind, spoilerGuard: this.book?.spoilerGuard !== false, position: this.book?.position } }
-  /** Book-only items for the right-click menu. */
+  /** 8.14: what can be done with a selected passage. The popup, its long menu and the command palette all call these. */
+  selectionActions(sel) {
+    const { text, anchor } = sel
+    const done = () => this.hideSelectionPopup()
+    const toPanel = action => () => { this.ai.setContext({ kind: 'selection', text, image: null, anchor, context: contextSentence(text, sel) }); this.ai.run(action, { scope: 'lasso' }); done() }
+    return {
+      explain: toPanel('explain'), reasoning: toPanel('reasoning'), mechanics: toPanel('mechanics'),
+      translate: () => { done(); this.translateText({ text, anchor, context: contextSentence(text, sel) }, currentPair()) },
+      highlight: async () => { await saveQuote(this, { text, anchor, color: 'yellow', quiet: true }); this.viewer.clearSelection(); done(); toast('Highlighted — tap it for colours or a note') },
+      ask: () => { done(); this.askWindow(sel) }, chat: () => { done(); this.askWindow(sel, null, true) },
+    }
+  }
+  /** The passage that is selected now (still marked on the page), or null. */
+  activeSelection() {
+    const s = this.lastSel; if (!s?.text) return null
+    if (this.book.format === 'pdf') { const k = this.viewer?.keptSelection; return k && s.anchor?.page === k.page ? s : null }
+    return this.selPop || Date.now() - (s.at || 0) < 60000 ? s : null
+  }
+  /** Book-only items for the right-click menu. Groups: reading · study · export. */
   bookExtras(text) {
     const sel = this.lastSel?.text === text ? this.lastSel : { text, anchor: this.viewer?.currentAnchor() }
     const anchor = sel.anchor
     const mathy = /[=^\\∑∫√±×÷≈]|\d\s*[+\-*/]\s*\d/.test(text)
-    // [icon, label, run, group] — groups give the long menu its sections (Save · Work with source)
+    const act = this.selectionActions(sel)
+    // [icon, label, run, group]
     return [
-      ['quote', 'Highlight + note', async () => { const q = await saveQuote(this, { text, anchor, color: 'yellow', quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); openHighlightMenu(this, q, { fresh: true, full: true, focusNote: true }) }, 'save'],
-      ['note', 'Add note', () => { this.notes.edit(null, { excerpt: text, anchor, label: this.labelFor(anchor) }); this.hideSelectionPopup() }, 'save'],
+      ['merge', 'Chain of reasoning', act.reasoning, 'reading'],
+      ['share2', 'Visualize the mechanics', act.mechanics, 'reading'],
+      ['sparkles', 'Use in the AI panel', () => { this.ai.setContext({ kind: 'selection', text, anchor, context: sel.context || '' }); this.openPanel('ai'); this.hideSelectionPopup() }, 'reading'],
+      ['quote', 'Highlight + note', async () => { const q = await saveQuote(this, { text, anchor, color: 'yellow', quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); openHighlightMenu(this, q, { fresh: true, full: true, focusNote: true }) }, 'study'],
+      ['note', 'Add note', () => { this.notes.edit(null, { excerpt: text, anchor, label: this.labelFor(anchor) }); this.hideSelectionPopup() }, 'study'],
       ['plus', 'Add to topic', async () => {
         const image = this.viewer.cropAnchor ? await this.viewer.cropAnchor(anchor).catch(() => null) : null
         this.grab.load({ text, image, anchor, label: `${this.book.title} · ${this.labelFor(anchor)}`, source: 'selection' }); this.hideSelectionPopup()
         toast(`Added to topic — ${this.grab.items.length} item${this.grab.items.length === 1 ? '' : 's'}`)
-      }, 'save'],
-      ['copy', 'Copy', () => { this.hideSelectionPopup(); copyText(text, 'Copied') }, 'source'],
-      ['quote', 'Copy with citation', () => { this.hideSelectionPopup(); this.citeSelection(text, anchor) }, 'source'],
-      ['sparkles', 'Use in the AI panel', () => { this.ai.setContext({ kind: 'selection', text, anchor, context: sel.context || '' }); this.openPanel('ai'); this.hideSelectionPopup() }, 'source'],
-      ['bulb', 'Start a tutor session', () => { this.hideSelectionPopup(); openChatWindow({ book: this.book, text, context: sel.context || '', source: `“${this.book.title}” · ${this.labelFor(anchor)}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: text, anchor }), tutor: { level: localStorage.getItem('marginalia.tutorLevel') || 'intermediate' } }) }, 'source'],
-      mathy ? ['function', 'Open in Formula Lab', () => { this.hideSelectionPopup(); this.openFormulaLab(text) }, 'source'] : null,
+      }, 'study'],
+      ['bulb', 'Start a tutor session', () => { this.hideSelectionPopup(); openChatWindow({ book: this.book, text, context: sel.context || '', source: `“${this.book.title}” · ${this.labelFor(anchor)}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: text, anchor }), tutor: { level: localStorage.getItem('marginalia.tutorLevel') || 'intermediate', title: text.slice(0, 60) } }) }, 'study'],
+      mathy ? ['function', 'Open in Formula Lab', () => { this.hideSelectionPopup(); this.openFormulaLab(text) }, 'study'] : null,
+      ['copy', 'Copy', () => { this.hideSelectionPopup(); copyText(text, 'Copied') }, 'export'],
+      ['quote', 'Copy with citation', () => { this.hideSelectionPopup(); this.citeSelection(text, anchor) }, 'export'],
     ].filter(Boolean)
   }
   askWindow(sel, action = null, gpt = false) {
@@ -830,6 +861,12 @@ export class Reader {
     if (q.length <= 8 && this.viewer?.hasLabels) for (const i of this.viewer.pagesWithLabel(q).slice(0, 4)) c.push({ always: true, label: `Go to ${this.viewer.pageName(i)}`, icon: 'chevR', run: () => this.jump(() => this.viewer.goTo({ page: i })) })
     if (q.startsWith('?') && q.length > 2) c.push({ always: true, label: `Ask AI: ${q.slice(1).trim()}`, icon: 'sparkles', run: () => { this.openPanel('ai'); this.ai.ask(q.slice(1).trim()) } })
     else if (q.length > 2 && !/^\d/.test(q)) c.push({ fallback: true, label: `Search in book: “${q}”`, icon: 'search', run: () => { this.openPanel('search'); this.searchInput.value = q; this.searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) } })
+    const live = this.activeSelection()
+    if (live) { // the passage marked on the page: the same handlers as its own menu
+      const a = this.selectionActions(live)
+      for (const [ic, l, run] of [['sparkles', 'Explain the selection', a.explain], ['globe', 'Translate the selection', a.translate], ['quote', 'Highlight the selection', a.highlight], ['message', 'Chat about the selection', a.chat]]) c.push({ label: l, group: 'Selection', icon: ic, run })
+      for (const [ic, l, run] of this.bookExtras(live.text)) c.push({ label: l, group: 'Selection', icon: ic, run })
+    }
     // 8.4: one result per action, run on the current source; type a scope word to pick another one directly
     const ql = q.toLowerCase()
     const typed = /\b(chapter|section|bölüm|kısım)\b/.test(ql) ? 'section' : /\b(whole|book|entire|kitap|tüm|bütün)\b/.test(ql) ? 'document' : /\b(page|sayfa)\b/.test(ql) ? 'page' : null
@@ -949,8 +986,10 @@ export class Reader {
     this.hideSelectionPopup()
     if (this.lasso.active) return
     const { text, anchor, rect } = sel
+    document.querySelector('#toast.show:not(:has(.toast-act))')?.classList.remove('show') // a message must not sit on the menu
     const words = text.split(/\s+/).length
     const result = h('div', { class: 'pop-result', hidden: true })
+    let runCtrl = null
     const runQuick = async (action, force) => {
       result.hidden = false
       result.innerHTML = '<div class="muted small">…</div>'
@@ -962,11 +1001,13 @@ export class Reader {
           return
         }
       }
-      const ctrl = new AbortController(); pop._ctrl = ctrl
+      runCtrl?.abort(); const ctrl = runCtrl = new AbortController(); pop._run = ctrl
       try {
         const prompt = action === 'define' ? actionPrompt('define', null, text, contextSentence(text, sel)) : actionPrompt('translate', 'selection', text, translateExtra())
         const out = await chat([{ role: 'user', content: prompt }], { system: systemPrompt(this.book), model: settings.fastModel, maxTokens: action === 'translate' ? Math.min(6000, 600 + text.length * 2) : 900, signal: ctrl.signal,
-          onDelta: t => { result.innerHTML = renderMarkdown(t) } })
+          onDelta: t => { if (ctrl === runCtrl) result.innerHTML = renderMarkdown(t) } })
+        if (ctrl !== runCtrl) return
+        result.innerHTML = renderMarkdown(out)
         if (action === 'define') {
           // 8.4: say where it went — or let you save it when auto-save is off
           const tag = h('div', { class: 'row end def-save' })
@@ -986,7 +1027,7 @@ export class Reader {
     const toPanel = action => { this.ai.setContext({ kind: 'selection', text, image: null, anchor, context: contextSentence(text, sel) }); this.ai.run(action, { scope: 'lasso' }); this.hideSelectionPopup() }
     // translation pairs: you pick the direction, then it translates the whole selection (words or full sentences)
     const pairChips = h('div', { class: 'tr-pairs' }, TRANSLATE_PAIRS.map(p => h('button', { class: 'pill tr-pair' + (p === currentPair() ? ' on' : ''), onclick: e => {
-      settings.translatePair = p.join('>'); this.hideSelectionPopup(); this.translateText({ text, anchor, context: contextSentence(text, sel) }, p) } }, pairLabel(p))))
+      settings.translatePair = p.join('>'); e.currentTarget.parentElement.querySelectorAll('.tr-pair').forEach(b => b.classList.toggle('on', b === e.currentTarget)); runQuick('translate') } }, pairLabel(p))))
     const langSel = pairChips
     // 8.1.1: selecting text never runs anything by itself — it only opens this short menu:
     // Ask AI · Highlight · Translate · Define · ⋯ More (= the full long menu) · × (top-right)
@@ -997,21 +1038,26 @@ export class Reader {
       const MW = 300, room = innerWidth - rect.right - 16
       const x = innerWidth < 640 ? 8 : room >= MW ? rect.right + 12 : rect.left - MW - 12 >= 8 ? rect.left - MW - 12 : r.left
       const y = innerWidth < 640 ? Math.max(8, r.top - 420) : Math.max(56, rect.top - 60)
-      showContextMenu({ x, y, text, context: contextSentence(text, sel), extras: this.bookExtras(text) })
+      let dockBelow = null
+      if (innerWidth < 640) { // phone: the passage moves to the upper part and the menu takes the space under it
+        const sc = this.book.format === 'pdf' ? this.viewer.element : null, want = innerHeight * 0.3
+        if (sc && rect.bottom > want) { const t0 = sc.scrollTop; sc.scrollTop += rect.bottom - want; dockBelow = rect.bottom - (sc.scrollTop - t0) } else dockBelow = rect.bottom
+      }
+      showContextMenu({ x, y, text, context: contextSentence(text, sel), extras: this.bookExtras(text), dockBelow })
     }
     const quick = action => { pop.classList.toggle('translating', action === 'translate'); runQuick(action) }
     const tile = (cls, ic, label, title, fn) => h('button', { class: 'pill sp-t ' + cls, title, onclick: fn }, ic, h('span', { class: 'lbl' }, label))
     const oneWord = words <= 2 && text.length < 40
+    // 8.14: the four things people do first, each with one tap; then chat and ask; the rest is under More, by name
+    const act = this.selectionActions(sel)
     const compactBar = h('div', { class: 'sp-compact' + (oneWord ? ' word' : ' passage') },
-      tile('sp-ask', icon('message', 16), 'Ask AI', 'Ask AI in a window — keep the conversation going', () => { this.hideSelectionPopup(); this.askWindow(sel) }),
-      tile('sp-chat', icon('message', 16), 'Chat', 'Chat about this passage, ChatGPT style', () => { this.hideSelectionPopup(); this.askWindow(sel, null, true) }),
-      oneWord ? null : tile('sp-chain', icon('merge', 16), 'Reasoning', 'Chain of reasoning — how the conclusion was reached: premise, evidence, causes, final conclusion (length: S / M / L / XL in the AI panel)', () => toPanel('reasoning')),
-      oneWord ? null : tile('sp-mech', icon('share2', 16), 'Mechanics', 'Visualize the mechanics of this passage — what drives what, as a picture with each step explained', () => toPanel('mechanics')),
-      tile('sp-hl', h('i', { class: 'hl-dot' }), 'Highlight', 'Highlight in yellow — tap the highlight later for colours and a note', async () => {
-        await saveQuote(this, { text, anchor, color: 'yellow', quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); toast('Highlighted — tap it for colours or a note') }),
-      tile('sp-tr', icon('globe', 16), 'Translate', 'Translate — pick the language pair (EN→TR, EN→FR, FR→TR…)', () => { pop.classList.add('translating'); result.hidden = true }),
-      tile('sp-def', icon('book', 16), 'Define', 'Define in this context (saved to your vocabulary)', () => quick('define')),
-      tile('sp-more', icon('more', 16), 'More', 'All options: explain, simplify, highlight + note, cite, copy…', more))
+      tile('sp-explain', icon('sparkles', 16), 'Explain', 'Explain this passage in the AI panel, step by step', act.explain),
+      tile('sp-tr', icon('globe', 16), 'Translate', 'Translate at once — the language pair can be changed below', () => { pop.classList.add('translating'); quick('translate') }),
+      tile('sp-hl', h('i', { class: 'hl-dot' }), 'Highlight', 'Highlight in yellow — tap the highlight later for colours and a note', act.highlight),
+      oneWord ? tile('sp-def', icon('book', 16), 'Define', 'Define in this context (saved to your vocabulary)', () => quick('define')) : null,
+      tile('sp-chat', icon('message', 16), 'Chat', 'Chat about this passage, ChatGPT style', act.chat),
+      tile('sp-ask', icon('help', 16), 'Ask AI', 'Ask AI in a window — keep the conversation going', act.ask),
+      tile('sp-more', icon('more', 16), 'More', 'Everything else, by name: reasoning, mechanics, notes, flashcards, copy, cite…', more))
     const xBtn = h('button', { class: 'icon-btn sp-x', title: 'Close', onclick: () => { this.hideSelectionPopup(); this.viewer?.clearSelection?.() } }, icon('x', 14))
     const pop = h('div', { class: 'sel-popup compact', onpointerdown: e => e.stopPropagation() },
       xBtn, compactBar,
@@ -1049,6 +1095,7 @@ export class Reader {
     layer(pop, () => { this.hideSelectionPopup(); this.viewer?.clearSelection?.() })
     this.el.append(pop)
     this.#place(pop, rect)
+    pop._at = { top: this.viewer?.element?.scrollTop, zoom: this.viewer?.zoom }
     this.selPop = pop
     // 8.0.2: a tap anywhere outside the menu closes it (phones keep the selection, so it never closed by itself)
     const ctrl = new AbortController(); pop._ctrl = ctrl
@@ -1063,7 +1110,7 @@ export class Reader {
     clearTimeout(this._ctxT)
     this._ctxT = setTimeout(() => { if (!this.selPop && this.lastSel?.rect && norm(this.lastSel.text) === norm(text)) this.showSelectionPopup(this.lastSel) }, 450)
   }
-  hideSelectionPopup() { this.selPop?._ctrl?.abort(); this.selPop?.remove(); this.selPop = null; this.underlineSelection = null }
+  hideSelectionPopup() { this.selPop?._ctrl?.abort(); this.selPop?._run?.abort(); this.selPop?.remove(); this.selPop = null; this.underlineSelection = null }
 
   #place(pop, rect) {
     const W = innerWidth, H = innerHeight
@@ -1157,6 +1204,9 @@ export class Reader {
     const run = id => () => { this.hideLassoSheet(); this.openPanel('grab'); this.grab.run(id) }
     const pill = (id, ic, label, primary) => h('button', { class: 'pill' + (primary ? ' primary' : ''), onclick: run(id) }, icon(ic, 15), label)
     const sheet = h('div', { class: 'lasso-sheet grab-sheet', onpointerdown: e => e.stopPropagation() },
+      h('div', { class: 'grab-prev' }, cap.image ? h('img', { src: cap.image, alt: '' }) : null,
+        h('button', { class: 'btn small', onclick: () => { this.hideLassoSheet(); this.toggleSnip(true) } }, icon('plus', 14), ' Add another area'),
+        h('button', { class: 'btn small', title: 'Take this area back out of the topic', onclick: () => { const last = this.grab.items.at(-1); if (last) this.grab.remove(last.id); this.hideLassoSheet() } }, icon('trash', 14), ' Remove')),
       h('div', { class: 'grab-added' }, icon('check', 14), n > 1 ? `Added — your topic has ${n} grabs. Buttons use all of them.` : 'Grabbed. Grab more and they join the same topic.'),
       h('div', { class: 'sp-rows' },
         h('div', { class: 'sp-row grab-tr' },

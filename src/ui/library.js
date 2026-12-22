@@ -124,12 +124,13 @@ export class Library {
 
   renderStats() {
     const s = summary()
-    const max = Math.max(1, ...s.week.map(d => d.sec))
+    const max = Math.max(1, ...s.week.map(d => d.sec)), never = !s.total, dur = x => x > 0 ? fmtDuration(x) : '0 min' // 8.14: nothing read ≠ under a minute
     this.statsEl.replaceChildren(
-      h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, fmtDuration(s.today) || '0 min'), h('span', { class: 'muted small' }, 'today')),
-      h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, `${s.streak}`), h('span', { class: 'muted small' }, s.streak === 1 ? 'day streak' : 'days streak')),
-      h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, fmtDuration(s.total) || '0 min'), h('span', { class: 'muted small' }, 'total')),
-      h('div', { class: 'week', title: 'Last 7 days', onclick: () => this.shell.showStats(), style: { cursor: 'pointer' } }, s.week.map(d => h('div', { class: 'wk-bar', title: `${d.day}: ${fmtDuration(d.sec) || '0 min'}` }, h('div', { style: { height: Math.max(3, d.sec / max * 100) + '%' } })))),
+      never ? h('button', { class: 'stat-zero', onclick: () => this.shell.showStats() }, icon('clock', 16), h('span', {}, 'No reading yet'), h('span', { class: 'muted small' }, 'Your minutes, streak and week appear here after the first page.')) : null,
+      never ? null : h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, dur(s.today)), h('span', { class: 'muted small' }, 'today')),
+      never ? null : h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, `${s.streak}`), h('span', { class: 'muted small' }, s.streak === 1 ? 'day streak' : 'days streak')),
+      never ? null : h('div', { class: 'stat' }, h('span', { class: 'stat-n' }, dur(s.total)), h('span', { class: 'muted small' }, 'total')),
+      never ? null : h('div', { class: 'week', title: 'Last 7 days', onclick: () => this.shell.showStats(), style: { cursor: 'pointer' } }, s.week.map(d => h('div', { class: 'wk-bar', title: `${d.day}: ${dur(d.sec)}` }, h('div', { style: { height: Math.max(3, d.sec / max * 100) + '%' } })))),
       h('div', { class: 'spacer' }),
       this.dueEl = h('div', { class: 'lib-due' }))
     import('./cards.js').then(async ({ dueCounts }) => {

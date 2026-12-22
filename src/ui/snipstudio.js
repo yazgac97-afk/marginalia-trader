@@ -87,7 +87,7 @@ export class SnipStudio {
     ]
     this.el = h('div', { class: 'snip-studio topic' + (opts.full ? ' full' : '') },
       h('div', { class: 'snip-top' }, h('div', { class: 'snip-title' }, icon('crop', 16), h('span', {}, 'Topic'), this.countEl), h('div', { class: 'spacer' }), add, this.fileInput),
-      this.itemsEl,
+      this.itemsEl, this.nextEl = h('div', { class: 'topic-next-wrap' }),
       h('div', { class: 'snip-opts' }, h('span', { class: 'opt-label' }, 'Length'), this.lenSeg = lengthSeg(settings.answerLength || 'medium', k => { settings.answerLength = k }), this.langSel, this.autoCopy),
       h('div', { class: 'snip-step row' }, h('span', { class: 'step-title' }, 'AI buttons'), h('span', { class: 'step-hint' }, '— use all grabs together'), h('div', { class: 'spacer' }), this.comboSwitch),
       this.toolsEl,
@@ -168,10 +168,14 @@ export class SnipStudio {
     const n = this.items.length
     this.countEl.textContent = n ? plural(n, 'grab') : ''
     if (!n) {
+      this.nextEl?.replaceChildren()
       this.itemsEl.replaceChildren(h('div', { class: 'snip-empty' },
         h('div', { class: 'snip-empty-icon' }, icon('crop', 26)),
-        h('p', {}, h('b', {}, 'Hold the mouse on the page and drag'), ' over a formula, paragraph, table or graph. Grab several things — they become one topic.'),
-        h('p', { class: 'muted small' }, 'Or press ', h('kbd', {}, 'S'), ', paste (Ctrl+V) or drop an image here.',
+        h('p', {}, 'Pick a formula, a paragraph, a table or a graph. Several areas become one topic you can ask about.'),
+        h('div', { class: 'row center wrap snip-start' },
+          this.opts.onRegrab || this.opts.onPickBook ? h('button', { class: 'btn primary', onclick: () => (this.opts.onRegrab || this.opts.onPickBook)() }, icon('crop', 16), ' Select an area in the book') : null,
+          h('button', { class: 'btn', onclick: () => this.fileInput.click() }, icon('image', 16), ' Add an image')),
+        matchMedia('(pointer: coarse)').matches ? null : h('p', { class: 'muted small' }, 'With a mouse: hold it on the page and drag, or press ', h('kbd', {}, 'S'), '. You can also paste (Ctrl+V) or drop an image here.',
           isElectron ? [' Anywhere on your PC: ', h('kbd', {}, 'Ctrl'), '+', h('kbd', {}, 'Shift'), '+', h('kbd', {}, 'Space'), '.'] : null)))
       return
     }
@@ -185,7 +189,10 @@ export class SnipStudio {
           it.anchor && this.opts.onGoTo ? h('button', { title: 'Show in book', onclick: () => this.opts.onGoTo(it.anchor) }, icon('eye', 13)) : null,
           h('button', { title: 'Remove from topic', onclick: () => this.remove(it.id) }, icon('x', 13))))),
       h('button', { class: 'topic-new', title: 'Clear everything and start a new topic', onclick: () => this.newTopic() }, icon('refresh', 14), h('span', {}, 'New topic')))
-    this.itemsEl.lastElementChild.previousElementSibling?.scrollIntoView?.({ block: 'nearest', inline: 'end' })
+    if (this.opts.onRegrab || this.opts.onPickBook) this.nextEl.replaceChildren(h('div', { class: 'topic-next' },
+      h('button', { class: 'btn small', title: 'It joins this topic and keeps its own page', onclick: () => (this.opts.onRegrab || this.opts.onPickBook)() }, icon('plus', 14), ' Add another area'),
+      h('button', { class: 'btn small primary', onclick: () => this.run('explain') }, icon('sparkles', 14), n > 1 ? ` Explain all ${n}` : ' Explain')))
+    this.itemsEl.querySelector('.topic-item:nth-last-child(1 of .topic-item)')?.scrollIntoView?.({ block: 'nearest', inline: 'end' })
   }
 
   #enlarge(it) {
