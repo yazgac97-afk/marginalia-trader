@@ -40,11 +40,12 @@ export const db = {
   async book(id) { return (await dbp).get('books', id) },
   async putBook(b) { const tx = (await dbp).transaction('books', 'readwrite', { durability: 'strict' }); tx.store.put(b); await tx.done },
   async patchBook(id, patch) {
-    const d = await dbp
-    const b = await d.get('books', id)
-    if (!b) return
-    Object.assign(b, patch)
-    await d.put('books', b)
+    // 8.14: read and write in ONE transaction. Two saves at the same moment (reading position + “last opened” + contents)
+    // used to read the same old record, and the later one wiped what the first had just written.
+    const tx = (await dbp).transaction('books', 'readwrite')
+    const b = await tx.store.get(id)
+    if (b) { Object.assign(b, patch); tx.store.put(b) }
+    await tx.done
     return b
   },
   async file(id) { return (await dbp).get('files', id) },

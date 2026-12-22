@@ -1,5 +1,6 @@
 // Rendering of notes: Markdown + KaTeX + ==highlights== + [[note links]] + 📍 location links
 // + [p. 12]/[§3] citations + #tags + interactive checklists + embedded images/sketches.
+import { t } from '../i18n.js'
 import { renderMarkdown } from './dom.js'
 
 const protect = (src, fn) => {
@@ -24,7 +25,7 @@ export function renderNote(note, { onLoc, onNoteLink, onToggle, onTag } = {}) {
   const el = document.createElement('div')
   el.className = 'md note-md'
   el.innerHTML = renderMarkdown(src)
-    .replace(/\[(p\.|§)\s?(\d+)(?:\s?[–-]\s?(\d+))?\]/g, (m, k, a, b) => `<a href="#cite:${k === 'p.' ? 'p' : '§'}:${a}" class="cite">${k === 'p.' ? (window.marginalia?.reader?.refName?.('p', +a) || 'p. ' + a) : '§' + a}${b ? '–' + b : ''}</a>`)
+    .replace(/\[(p\.|§)\s?(\d+)(?:\s?[–-]\s?(\d+))?\]/g, (m, k, a, b) => `<a href="#cite:${k === 'p.' ? 'p' : '§'}:${a}" class="cite">${k === 'p.' ? t(window.marginalia?.reader?.refName?.('p', +a) || 'p. ' + a) : '§' + a}${b ? '–' + b : ''}</a>`)
   // tags
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: n => n.parentElement.closest('code,pre,a,.katex') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT })
   const nodes = []; for (let n = walker.nextNode(); n; n = walker.nextNode()) if (/(^|\s)#[\p{L}\d_-]{2,}/u.test(n.nodeValue)) nodes.push(n)

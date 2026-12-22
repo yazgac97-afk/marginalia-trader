@@ -1,6 +1,8 @@
 // Türkçe arayüz sözlüğü (İngilizce metin → Türkçe). Kitap metni ve AI cevapları çevrilmez.
 export default {
   // 8.14
+  "Open the source:": "Kaynağı aç:",
+  "Ask about your topic…": "Konun hakkında sor…",
   "No bookmarks yet.": "Henüz yer imi yok.",
   "Press B or the bookmark button to mark a page.": "Bir sayfayı işaretlemek için B’ye ya da yer imi düğmesine bas.",
   "No notes for this book yet.": "Bu kitap için henüz not yok.",

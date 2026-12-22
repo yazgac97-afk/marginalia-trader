@@ -12,13 +12,13 @@ describe('page names', () => {
   it.each([
     ['Book p. 4 · PDF 9/96', 'Kitap s. 4 · PDF 9/96'], ['Book p. iv · PDF 4/96', 'Kitap s. iv · PDF 4/96'], ['PDF 9/96', 'PDF 9/96'],
     ['→ Book p. 4 · PDF 9/96', '→ Kitap s. 4 · PDF 9/96'], ['Current page · A Book · Book p. 4 · PDF 9/96', 'Bu sayfa · A Book · Kitap s. 4 · PDF 9/96'],
-    ['Panel: ⅓ of the height (33%)', 'Panel: yüksekliğin ⅓’i (%33)'],
+    ['p. 4 · PDF 9', 's. 4 · PDF 9'], ['Panel: ⅓ of the height (33%)', 'Panel: yüksekliğin ⅓’i (%33)'],
   ])('%s → %s', (en, tr) => expect(t(en)).toBe(tr))
 })
 describe('source links', () => {
   it('[p. 9] is the physical page and becomes one link; other brackets stay', () => {
     const h = linkCites('see [p. 9] and [§3] but not [p. x] or [9]')
-    expect(h.match(/class="cite"/g)).toHaveLength(2); expect(h).toContain('data-kind="p" data-n="9"'); expect(h).toContain('not [p. x] or [9]')
+    expect(h.match(/class="cite"/g)).toHaveLength(2); expect(h).toContain('data-kind="p" data-n="9"'); expect(h).toContain('>s. 9<'); expect(h).toContain('not [p. x] or [9]')
   })
 })
 describe('basis convergence', () => {

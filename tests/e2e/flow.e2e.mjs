@@ -57,3 +57,9 @@ test('FLOW.4 the English and Turkish interface show no leftover English in the n
   const miss = (await page.evaluate(() => [...window.__i18nMiss])).filter(s => !done.has(s) && !/[çğışöüÇĞİŞÖÜ]/.test(s) && !/^Chat$|Fundamentals of|Probability basics|Conditional prob|Futures and basis|PDF \d+\/\d+|<1 dk|\b0 dk|^%\d+ olarak|Test Workbook|Test Author|PDFTOKEN|SE = sqrt|^Ctrl|Standard error|Front matter/.test(s))
   expect(miss).toEqual([])
 })
+
+test('FLOW.5 saves made at the same moment do not wipe each other', async ({ page }) => {
+  await boot(page)
+  const lost = await page.evaluate(async () => { const { db } = await import('/src/db.js'); await db.putBook({ id: 'r', title: 'R', format: 'pdf', size: 1, addedAt: 1 }); await Promise.all(Array.from({ length: 20 }, (_, i) => db.patchBook('r', { ['f' + i]: i }))); const b = await db.book('r'); return Array.from({ length: 20 }, (_, i) => i).filter(i => b['f' + i] !== i) })
+  expect(lost).toEqual([])
+})
