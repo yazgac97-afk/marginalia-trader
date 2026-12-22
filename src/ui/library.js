@@ -58,7 +58,7 @@ export async function setBookShelves(id, shelves) { await db.patchBook(id, { she
 export async function newShelf(name) { name = String(name || '').trim().slice(0, 40); if (!name) return null; const l = savedShelves(); if (!l.includes(name)) { l.push(name); saveShelves(l) } return name }
 
 const monogram = t => (String(t || '?').replace(/^(the|a|an)\s+/i, '').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()
-const shortPos = p => { const m = String(p).match(/Page (\d+)[^·]*of (\d+)|p\. (\S+)|Loc (\d+)/); return m ? (m[1] ? `p. ${m[1]}` : m[3] ? `p. ${m[3]}` : `loc ${m[4]}`) : '' }
+const shortPos = p => { const y = /(?:Book p\. (\S+) · )?PDF (\d+)\/\d+/.exec(String(p)); if (y) return y[1] ? `p. ${y[1]}` : `PDF ${y[2]}`; const m = String(p).match(/Page (\d+)[^·]*of (\d+)|p\. (\S+)|Loc (\d+)/); return m ? (m[1] ? `p. ${m[1]}` : m[3] ? `p. ${m[3]}` : `loc ${m[4]}`) : '' }
 const ago = t => { const d = (Date.now() - t) / 864e5; return d < 1 / 24 ? 'just now' : d < 1 ? `${Math.round(d * 24)} h ago` : d < 2 ? 'yesterday' : `${Math.round(d)} days ago` }
 
 export class Library {

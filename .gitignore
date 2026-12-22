@@ -17,3 +17,5 @@ android/capacitor-cordova-android-plugins/build/
 !build/icon-tradermath.ico
 !build/icon-tradermath.png
 !build/stamp-version.py
+test-results/
+playwright-report/

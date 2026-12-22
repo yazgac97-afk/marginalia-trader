@@ -10,15 +10,18 @@ import { TRADERMATH } from '../edition.js'
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
 const MAX_RENDERED = 10
+const CSS_UNITS = 96 / 72 // 1 PDF point = 1/72 inch, 1 CSS px = 1/96 inch → zoom 1 = 100 % = real size
 
 export class PDFViewer extends Emitter {
   kind = 'pdf'
   toc = []
   #pdf; #root; #scroll; #pagesEl; #pages = []
-  #scale = 1; #zoom = 1; #fitScale = 1; #baseSize
+  // 8.14: zoom means one thing — the real scale (100 % = actual size). Three separate modes:
+  //   'width' = fit the page to the width · 'page' = fit the whole page · 'fixed' = the scale you chose, never changed by panels
+  #scale = 1; #mode = 'width'; #fixed = 1; #baseSize; #box = null
   #rendered = new Map() // index -> {task, textLayer}
   #textCache = new Map()
-  #io; #current = 0; #labels = null
+  #io; #current = 0; #labels = null; #hasLabels = false; #lastLoc = null
   #highlights = []
   #flatOutline = null
   #searchTerm = ''
@@ -49,6 +52,7 @@ export class PDFViewer extends Emitter {
     const vp = first.getViewport({ scale: 1 })
     this.#baseSize = { w: vp.width, h: vp.height }
     try { this.#labels = await this.#pdf.getPageLabels() } catch {}
+    this.#hasLabels = !!this.#labels?.some((l, i) => l && l !== String(i + 1)) // labels that only repeat the physical number say nothing
     for (let i = 0; i < this.#pdf.numPages; i++) {
       const el = document.createElement('div')
       el.className = 'pdf-page'
@@ -57,17 +61,20 @@ export class PDFViewer extends Emitter {
       this.#pagesEl.append(el)
       this.#pages.push({ el, w: vp.width, h: vp.height, sized: i === 0 })
     }
-    this.#computeFit()
+    this.#box = { w: this.#scroll.clientWidth, h: this.#scroll.clientHeight }
+    this.#computeScale()
     this.#layout()
     this.#io = new IntersectionObserver(entries => {
       for (const e of entries) if (e.isIntersecting) this.#render(+e.target.dataset.i)
     }, { root: this.#scroll, rootMargin: '150% 0px' })
     this.#pages.forEach(p => this.#io.observe(p.el))
     this.#scroll.addEventListener('scroll', () => this.#onScroll(), { passive: true })
-    this.#resizeObs = new ResizeObserver(() => { const old = this.#fitScale; this.#computeFit(); if (Math.abs(old - this.#fitScale) > 0.01) this.#rescale() })
+    this.#resizeObs = new ResizeObserver(() => this.#resized())
     this.#resizeObs.observe(this.#scroll)
     this.#setupZoomGestures()
     document.addEventListener('selectionchange', this.#onSelChange)
+    this.#scroll.addEventListener('pointerdown', () => { this.#tapAt = Date.now(); this.#lastLoc = null; if (this.#keepOn) this.dropKept() }, true)
+    this.#scroll.addEventListener('wheel', () => { this.#lastLoc = null }, { passive: true })
     this.#loadOutline()
     if (TRADERMATH) import('../sims/index.js').then(async m => { const man = await m.loadManifest(this.#pdf); if (man) this.simCount = m.attachButtons(this.#pages, man) }).catch(e => console.warn('sims', e))
     if (location?.page != null) this.goTo(location)
@@ -76,11 +83,13 @@ export class PDFViewer extends Emitter {
     return { title: info?.info?.Title, author: info?.info?.Author }
   }
 
-  #computeFit() {
-    const w = this.#scroll.clientWidth || 800
+  /** The scale of the current mode for the space there is now. */
+  #computeScale() {
+    const w = this.#scroll.clientWidth || 800, hgt = this.#scroll.clientHeight || 900
     const pad = w < 600 ? 8 : 48
-    this.#fitScale = Math.max(0.3, Math.min(4, Math.min(w - pad, 1000) / this.#baseSize.w))
-    this.#scale = this.#fitScale * this.#zoom
+    const fitW = Math.min(w - pad, 1000) / this.#baseSize.w
+    this.#scale = this.#mode === 'fixed' ? this.#fixed * CSS_UNITS
+      : Math.max(0.3, Math.min(5, this.#mode === 'page' ? Math.min(fitW, (hgt - 24) / this.#baseSize.h) : fitW))
   }
 
   #layout() {
@@ -90,9 +99,29 @@ export class PDFViewer extends Emitter {
     }
   }
 
+  /** The viewer got wider or narrower (a panel opened, the phone unfolded…). A fixed zoom keeps its scale: only the
+   *  part of the page you see changes. The passage you selected stays in view in every mode. */
+  #resized() {
+    // a panel slides in over ~200 ms: one position is remembered for the whole move, and the page is redrawn a few times, not every frame
+    this.#lastLoc ??= this.location()
+    clearTimeout(this._rzEnd); this._rzEnd = setTimeout(() => { this.#lastLoc = null }, 260)
+    this._rz ??= setTimeout(() => { this._rz = null; this.#applySize() }, 70)
+  }
+  #applySize() {
+    const w = this.#scroll.clientWidth, hgt = this.#scroll.clientHeight
+    if (!w || !hgt) return
+    const old = this.#scale, was = this.#box
+    const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || '')
+    if (this.#mode === 'page' && was && was.w === w && typing) return // the on-screen keyboard must not shrink a fitted page
+    this.#box = { w, h: hgt }
+    this.#computeScale()
+    if (Math.abs(old - this.#scale) / old > 0.004) { this.#rescale(); this.emit('zoom', this.zoom, this.#mode) } else this.#scale = old
+    if (was && was.w !== w) this.#keepInView(was)
+  }
+
   #rescale() {
-    const loc = this.location()
-    this.#scale = this.#fitScale * this.#zoom
+    const loc = this.#lastLoc || this.location()
+    this.#reviveSel()
     for (const i of [...this.#rendered.keys()]) this.#unrender(i)
     this.#layout()
     this.goTo(loc)
@@ -100,12 +129,21 @@ export class PDFViewer extends Emitter {
     this.#pages.forEach(p => { this.#io.unobserve(p.el); this.#io.observe(p.el) })
   }
 
+  /** Fixed scale (1 = 100 %, actual size). */
   setZoom(z) {
-    this.#zoom = Math.max(0.4, Math.min(5, z))
-    this.#rescale()
-    this.emit('zoom', this.#zoom)
+    this.#fixed = Math.max(0.25, Math.min(5, z)); this.#mode = 'fixed'
+    this.#computeScale(); this.#rescale(); this.#keepInView()
+    this.emit('zoom', this.zoom, this.#mode)
   }
-  get zoom() { return this.#zoom }
+  /** 'width' | 'page' */
+  setFit(mode) {
+    this.#mode = mode === 'page' ? 'page' : 'width'
+    this.#computeScale(); this.#rescale()
+    this.emit('zoom', this.zoom, this.#mode)
+  }
+  /** The real scale on screen now, in every mode. */
+  get zoom() { return this.#scale / CSS_UNITS }
+  get zoomMode() { return this.#mode }
 
   async #render(i) {
     if (this.#rendered.has(i)) return
@@ -149,7 +187,7 @@ export class PDFViewer extends Emitter {
       if (entry.cancelled) return
       entry.textLayer = new pdfjs.TextLayer({ textContentSource: tc, container: textDiv, viewport: vp })
       await entry.textLayer.render()
-      this.#drawHighlights(i)
+      this.#drawHighlights(i); this.#drawKeep(i)
       if (this.#searchTerm) this.#markSearch(i)
       this.#evict()
     } catch (e) {
@@ -192,14 +230,72 @@ export class PDFViewer extends Emitter {
 
   #relocateInfo() {
     const i = this.#current, n = this.#pages.length
-    const label = this.#labels?.[i]
     return {
       fraction: n > 1 ? i / (n - 1) : 0,
       location: this.location(),
-      label: `Page ${label && label !== String(i + 1) ? `${label} (${i + 1})` : i + 1} of ${n}`,
+      label: this.pageName(i), page: i, printed: this.labelOf(i),
       section: this.#sectionFor(i)?.title || '',
     }
   }
+
+  // ---------- 8.14: the selected passage stays marked ----------
+  // Typing in a panel, a resize or a redraw drops the browser's own selection. The passage you picked keeps a mark until
+  // you select something else, tap the page, press Esc or Clear. (Nothing is saved: it is not a highlight.)
+  #keep = null; #keepOn = false
+  get keptSelection() { return this.#keep }
+  #reviveSel() { const sel = document.getSelection(); if (this.#keep && sel && !sel.isCollapsed && this.#root.contains(sel.anchorNode)) this.#showKeep(true) }
+  #showKeep(on) { this.#keepOn = on; for (const i of this.#rendered.keys()) this.#drawKeep(i); if (!on) this.#pagesEl.querySelectorAll('.sel-keep').forEach(e => e.remove()) }
+  #drawKeep(i) {
+    const el = this.#pages[i].el
+    el.querySelectorAll('.sel-keep').forEach(e => e.remove())
+    if (!this.#keepOn || !this.#keep) return
+    for (const r of this.#keep.rects || []) if (r.p === i && r.w) this.#mark(i, r, 'sel-keep')
+  }
+  #mark(i, r, cls) {
+    const d = document.createElement('div'); d.className = cls
+    Object.assign(d.style, { left: r.x * 100 + '%', top: r.y * 100 + '%', width: r.w * 100 + '%', height: r.h * 100 + '%' })
+    this.#pages[i].el.append(d)
+    return d
+  }
+  dropKept() { this.#keep = null; this.#showKeep(false) }
+  /** After a resize: scroll as little as possible so the picked passage is not pushed out of the visible part. */
+  #keepInView(was = null) {
+    const s = this.#scroll, r = this.#keep?.rects?.find(x => x.w), p = r && this.#pages[r.p]?.el
+    if (p) {
+      const x = p.offsetLeft + r.x * p.offsetWidth, y = p.offsetTop + r.y * p.offsetHeight, w = Math.min(r.w * p.offsetWidth, s.clientWidth - 24), hh = r.h * p.offsetHeight
+      const seenBefore = !was || (y + hh > s.scrollTop - 40 && y < s.scrollTop + was.h + 40)
+      if (x < s.scrollLeft + 8) s.scrollLeft = x - 12
+      else if (x + w > s.scrollLeft + s.clientWidth - 8) s.scrollLeft = x + w - s.clientWidth + 12
+      if (seenBefore) { if (y < s.scrollTop + 8) s.scrollTop = y - 60; else if (y + hh > s.scrollTop + s.clientHeight - 8) s.scrollTop = y + hh - s.clientHeight + 60 }
+      return
+    }
+    // nothing picked: keep the start of the text lines in view when the page became wider than the window
+    const cur = this.#pages[this.#current]?.el
+    if (cur && was && was.w >= cur.offsetWidth && s.clientWidth < cur.offsetWidth) s.scrollLeft = cur.offsetLeft + cur.offsetWidth * 0.06
+  }
+  /** Mark a passage for a moment after a source click, so you see where the answer came from. */
+  flash(a, ms = 3500) {
+    clearTimeout(this._flT); this.#pagesEl.querySelectorAll('.flash-mark').forEach(e => e.remove())
+    const rs = (a?.rects || []).filter(r => r.w && r.h && this.#pages[r.p])
+    for (const r of rs) this.#mark(r.p, r, 'flash-mark')
+    if (!rs.length && a?.page != null && this.#pages[a.page]) this.#mark(a.page, { x: 0, y: 0, w: 1, h: 1 }, 'flash-mark whole')
+    this._flT = setTimeout(() => this.#pagesEl.querySelectorAll('.flash-mark').forEach(e => e.remove()), ms)
+  }
+
+  // ---------- 8.14: page identity ----------
+  // One identity: the physical page (index). The number printed in the book is a label only: it can repeat, be missing or roman,
+  // so it is stored next to the index and never computed with a fixed offset.
+  get hasLabels() { return this.#hasLabels }
+  labelOf(i) { return (this.#hasLabels && this.#labels[i]?.trim()) || null }
+  /** “Book p. 4 · PDF 9/96”, or “PDF 9/96” when the book has no page labels (or none on this page). */
+  pageName(i = this.#current) { const l = this.labelOf(i); return (l ? `Book p. ${l} · ` : '') + `PDF ${i + 1}/${this.#pages.length}` }
+  /** Short form for links inside text. */
+  pageShort(i) { const l = this.labelOf(i); return (l ? `p. ${l} · ` : '') + `PDF ${i + 1}` }
+  /** Every physical page that carries this printed number (0, 1 or several). */
+  pagesWithLabel(x) { const q = String(x).trim().toLowerCase(); return !this.#hasLabels || !q ? [] : this.#labels.flatMap((l, i) => l && l.trim().toLowerCase() === q ? [i] : []) }
+  get labelRange() { const ls = (this.#labels || []).filter(l => l?.trim()); return ls.length ? [ls[0], ls.at(-1)] : null }
+  /** Section of any page (not only the current one). */
+  sectionTitle(i = this.#current) { return this.#sectionFor(i)?.title || '' }
 
   location() {
     const p = this.#pages[this.#current]
@@ -228,7 +324,10 @@ export class PDFViewer extends Emitter {
   sectionKey() { return 's' + (this.#sectionFor(this.#current)?.start ?? Math.floor(this.#current / 5)) }
   isSameSpot(a) { return a?.page === this.#current }
   prevPage() { this.goTo({ page: this.#current - 1 }) }
-  currentAnchor() { return { page: this.#current, rects: [{ p: this.#current, x: 0, y: Math.max(0, this.location().offset), w: 0, h: 0 }] } }
+  currentAnchor() { return this.#anchor({ page: this.#current, rects: [{ p: this.#current, x: 0, y: Math.max(0, this.location().offset), w: 0, h: 0 }] }) }
+  /** An anchor always carries the book, the physical page and (apart from it) the printed label. */
+  docId = null
+  #anchor(a) { if (this.docId) a.doc = this.docId; const l = this.labelOf(a.page); if (l) a.label = l; return a }
 
   // ---------- outline / sections ----------
   async #loadOutline() {
@@ -287,14 +386,13 @@ export class PDFViewer extends Emitter {
   /** OCR text arrived (or changed): forget cached page text. */
   setOcr(pages) { this.ocrPages = pages || {}; this.#textCache.clear() }
   get pdfDoc() { return this.#pdf }
-  async getPageText() {
-    const i = this.#current
+  async getPageText(i = this.#current) {
     const t = await this.pageText(i)
-    return { title: `Page ${i + 1}`, text: `[p. ${i + 1}]\n${t}` }
+    return { title: this.pageName(i), text: `[p. ${i + 1}]\n${t}` }
   }
-  async getSectionInfo() {
-    let s = this.#sectionFor(this.#current)
-    if (!s) s = { title: `Pages ${Math.max(1, this.#current - 1)}–${Math.min(this.#pages.length, this.#current + 3)}`, start: Math.max(0, this.#current - 2), end: Math.min(this.#pages.length - 1, this.#current + 2) }
+  async getSectionInfo(at = this.#current) {
+    let s = this.#sectionFor(at)
+    if (!s) s = { title: `PDF ${Math.max(1, at - 1)}–${Math.min(this.#pages.length, at + 3)}`, start: Math.max(0, at - 2), end: Math.min(this.#pages.length - 1, at + 2) }
     const parts = []
     for (let i = s.start; i <= s.end; i++) parts.push(`[p. ${i + 1}]\n` + await this.pageText(i))
     return { title: s.title, text: parts.join('\n\n') }
@@ -344,7 +442,7 @@ export class PDFViewer extends Emitter {
       let idx = low.indexOf(q)
       while (idx !== -1 && count < 500) {
         const excerpt = t.slice(Math.max(0, idx - 50), idx + q.length + 50).replace(/\s+/g, ' ')
-        onResult({ label: `Page ${i + 1}`, excerpt, pre: excerpt, target: { page: i } })
+        onResult({ label: this.pageName(i), excerpt, pre: excerpt, target: { page: i } })
         count++
         idx = low.indexOf(q, idx + q.length)
       }
@@ -368,7 +466,10 @@ export class PDFViewer extends Emitter {
     clearTimeout(this._selT)
     this._selT = setTimeout(() => {
       const sel = document.getSelection()
-      if (!sel || sel.isCollapsed || !this.#root.contains(sel.anchorNode)) { this.emit('selection', null); return }
+      if (!sel || sel.isCollapsed || !this.#root.contains(sel.anchorNode)) {
+        if (this.#keep && !this.#keepOn && Date.now() - this.#tapAt > 700) this.#showKeep(true) // lost by itself (focus moved, redraw), not by you
+        this.emit('selection', null); return
+      }
       const text = sel.toString().replace(/\s+/g, ' ').trim()
       if (!text) { this.emit('selection', null); return }
       const range = sel.getRangeAt(0)
@@ -386,7 +487,9 @@ export class PDFViewer extends Emitter {
       const pt = (this.#textCache.get(page ?? this.#current) || '').replace(/\s+/g, ' ')
       const at = pt.indexOf(text.slice(0, 40))
       const context = at >= 0 ? pt.slice(Math.max(0, at - 300), at + text.length + 300) : ''
-      this.emit('selection', { text, anchor: { page: page ?? this.#current, rects: mergeRects(rects) }, rect: bounds, context })
+      const anchor = this.#anchor({ page: page ?? this.#current, rects: mergeRects(rects) })
+      if (rects.length) { this.#keep = anchor; this.#showKeep(false) }
+      this.emit('selection', { text, anchor, rect: bounds, context })
     }, 220)
   }
   #pageAt(x, y) {
@@ -396,7 +499,10 @@ export class PDFViewer extends Emitter {
     }
     return null
   }
-  clearSelection() { document.getSelection()?.removeAllRanges() }
+  clearSelection() { this.dropKept(); document.getSelection()?.removeAllRanges() }
+  #tapAt = 0
+  /** Is there selectable text on the page under this point? (false = a scanned page: only area select works) */
+  textAt(x, y) { const i = this.#pageAt(x, y); return i == null ? null : !!this.#pages[i].el.querySelector('.textLayer span') || !this.#pages[i].el.querySelector('.textLayer') }
 
   setHighlights(list) {
     this.#highlights = list.filter(q => q.anchor?.rects)
@@ -528,12 +634,13 @@ export class PDFViewer extends Emitter {
       image = out.toDataURL('image/png')
       if (image.length > 4_500_000) image = out.toDataURL('image/jpeg', 0.92)
     }
+    if (base.anchor) base.anchor = this.#anchor(base.anchor)
     return { ...base, image }
   }
 
   sectionRange() {
     const s = this.#sectionFor(this.#current)
-    return s || { title: `Page ${this.#current + 1}`, start: this.#current, end: this.#current }
+    return s || { title: this.pageName(this.#current), start: this.#current, end: this.#current }
   }
   async capturePageAt(i, max = 2000) {
     const page = await this.#pdf.getPage(i + 1)
@@ -563,8 +670,7 @@ export class PDFViewer extends Emitter {
     return out.toDataURL('image/png')
   }
 
-  async capturePage() {
-    const i = this.#current
+  async capturePage(i = this.#current) {
     const page = await this.#pdf.getPage(i + 1)
     const vp1 = page.getViewport({ scale: 1 })
     const scale = Math.min(2.5, 1600 / Math.max(vp1.width, vp1.height))
@@ -581,8 +687,8 @@ export class PDFViewer extends Emitter {
       if (!e.ctrlKey) return
       e.preventDefault()
       clearTimeout(this._wz)
-      this._pendingZoom = (this._pendingZoom ?? this.#zoom) * (e.deltaY < 0 ? 1.1 : 0.9)
-      this.#pagesEl.style.transform = `scale(${this._pendingZoom / this.#zoom})`
+      this._pendingZoom = (this._pendingZoom ?? this.zoom) * (e.deltaY < 0 ? 1.1 : 0.9)
+      this.#pagesEl.style.transform = `scale(${this._pendingZoom / this.zoom})`
       this.#pagesEl.style.transformOrigin = `50% ${this.#scroll.scrollTop + e.offsetY}px`
       this._wz = setTimeout(() => { this.#pagesEl.style.transform = ''; this.setZoom(this._pendingZoom); this._pendingZoom = null }, 180)
     }, { passive: false })
@@ -600,7 +706,7 @@ export class PDFViewer extends Emitter {
       if (startDist && e.touches.length < 2) {
         startDist = 0
         this.#pagesEl.style.transform = ''
-        if (Math.abs(ratio - 1) > 0.05) this.setZoom(this.#zoom * ratio)
+        if (Math.abs(ratio - 1) > 0.05) this.setZoom(this.zoom * ratio)
       }
     })
   }
@@ -617,7 +723,7 @@ export class PDFViewer extends Emitter {
   destroy() {
     document.removeEventListener('selectionchange', this.#onSelChange)
     this.#io?.disconnect()
-    this.#resizeObs?.disconnect()
+    this.#resizeObs?.disconnect(); clearTimeout(this._rz); clearTimeout(this._rzEnd); clearTimeout(this._flT)
     for (const i of [...this.#rendered.keys()]) this.#unrender(i)
     this._task?.destroy()
     this.#root.remove()

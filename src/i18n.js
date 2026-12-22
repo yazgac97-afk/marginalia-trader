@@ -28,6 +28,7 @@ export function langSwitch(h, cls = '') {
       h('button', { class: 'ls-btn' + (cur === k ? ' on' : ''), 'aria-pressed': String(cur === k), title: tip, onclick: e => { e.stopPropagation(); setUiLang(k) } }, l)))
 }
 
+const tail = x => { const lead = { 'Back to ': 'Geri dön: ', '→ ': '→ ', 'Go to ': 'Git: ', 'Open the source: ': 'Kaynağı aç: ' }[x]; if (lead) return lead; const L = /^\s*/.exec(x)[0], R = /\s*$/.exec(x)[0], b = x.trim().replace(/^· | ·$/g, ''); const a = /^· /.test(x.trim()) ? '· ' : '', z = / ·$/.test(x.trim()) ? ' ·' : ''; return L + a + b.split(' · ').map(p => p.replace(/^(.+) left$/, (_, d) => dur(d) + ' kaldı').replace(/^(\d+)%$/, '%$1')).map(p => t(p)).join(' · ') + z + R }
 const dur = d => d.replace(/(\d+) h (\d+) min/g, '$1 sa $2 dk').replace(/<1 min/g, '<1 dk').replace(/(\d+) min/g, '$1 dk')
 const DICT = { tr: TR }
 const PATTERNS = {
@@ -47,6 +48,22 @@ const PATTERNS = {
     [/^Again — the (\d+) I missed$/, m => `Tekrar — bilemediğim ${m[1]} formül`],
     [/^(\d+) cards added — they come back in Daily review$/, m => `${m[1]} kart eklendi — Günlük tekrarda karşına çıkacaklar`],
     [/^(.+) · (This page|This section|Selection|Lasso|Whole book)$/, m => `${t(m[1])} · ${t(m[2])}`],
+    // 8.14: one name for a page — “Book p. 4 · PDF 9/96” → “Kitap s. 4 · PDF 9/96”, alone or inside a longer line
+    [/^([\s\S]*?)Book p\. (\S+) · PDF (\d+\/\d+)([\s\S]*)$/, m => `${m[1] ? tail(m[1]) : ''}Kitap s. ${m[2]} · PDF ${m[3]}${m[4] ? tail(m[4]) : ''}`],
+    [/^(Back to |→ |Go to )(PDF \d+\/\d+)$/, m => ({ 'Back to ': 'Geri dön: ', '→ ': '→ ', 'Go to ': 'Git: ' }[m[1]] + m[2])],
+    [/^(Current page|Current chapter|Selected passage|Lassoed area|Captured image|Entire book) · (.+)$/, m => `${t(m[1])} · ${m[2]}`],
+    [/^→ p\. (\S+) · PDF (\d+)$/, m => `→ s. ${m[1]} · PDF ${m[2]}`],
+    [/^· (?:(.+?) left · )?(\d+)%$/, m => `· ${m[1] ? dur(m[1]) + ' kaldı · ' : ''}%${m[2]}`],
+    [/^Panel: (⅓|½|⅔) of the (width|height) \((\d+)%\)$/, m => `Panel: ${m[2] === 'width' ? 'genişliğin' : 'yüksekliğin'} ${m[1]}’${m[1] === '⅓' ? 'i' : m[1] === '½' ? 'si' : 'ü'} (%${m[3]})`],
+    [/^Panel: (width|height) \((\d+)%\)$/, m => `Panel: ${m[1] === 'width' ? 'genişlik' : 'yükseklik'} (%${m[2]})`],
+    [/^The number printed on the page \((.+) … (.+)\)$/, m => `Sayfanın üstünde basılı olan numara (${m[1]} … ${m[2]})`],
+    [/^The page of the PDF file, 1–(\d+)( — not the number printed on the page)?$/, m => `PDF dosyasının sayfası, 1–${m[1]}${m[2] ? ' — sayfada basılı olan numara değil' : ''}`],
+    [/^No page is printed “(.+)” in this book$/, m => `Bu kitapta “${m[1]}” basılı sayfa yok`],
+    [/^Type a number from 1 to (\d+)$/, m => `1 ile ${m[1]} arasında bir sayı yaz`],
+    [/^“(.+)” is printed on (\d+) pages — pick one:$/, m => `“${m[1]}” ${m[2]} sayfada basılı — birini seç:`],
+    [/^Keep (\d+)%$/, m => `%${m[1]} olarak sabitle`],
+    [/^Go to PDF page (.+)$/, m => `PDF sayfa ${m[1]}’e git`],
+    [/^Pages — (.+)$/, m => m[1] === 'pick pages or chapters…' ? 'Sayfalar — sayfa ya da bölüm seç…' : `Sayfalar — ${m[1]}`],
     // 8.8.4: reader footer "Page 1 (18) of 697 · 1 h 28 min left · 2%" (optionally after the chapter name), stats days, page refs
     [/^(?:(.+?) · )?Page (\S+(?: \(\d+\))?) of (\d+)(?: · (.+?) left)?(?: · (\d+)%)?$/, m => `${m[1] ? m[1] + ' · ' : ''}Sayfa ${m[2]} / ${m[3]}${m[4] ? ' · ' + dur(m[4]) + ' kaldı' : ''}${m[5] ? ' · %' + m[5] : ''}`],
     [/^(\d{4}-\d\d-\d\d): (.*min)$/, m => `${m[1]}: ${dur(m[2])}`],

@@ -10,7 +10,7 @@ export const QUOTE_COLORS = ['yellow', 'green', 'blue', 'pink', 'purple']
 
 export async function saveQuote(app, { text, anchor, color = 'yellow', note = '', style = 'highlight', image = null, quiet = false }) {
   if (!image && app.viewer?.cropAnchor) image = await app.viewer.cropAnchor(anchor).catch(() => null)
-  const q = { id: uid(), bookId: app.book.id, bookTitle: app.book.title, author: app.book.author || '', text, anchor, color, style, image, note, label: app.locationLabel(), createdAt: Date.now() }
+  const q = { id: uid(), bookId: app.book.id, bookTitle: app.book.title, author: app.book.author || '', text, anchor, color, style, image, note, label: app.labelFor?.(anchor) || app.locationLabel(), createdAt: Date.now() }
   await db.putQuote(q)
   await app.refreshHighlights()
   if (!quiet) toast(style === 'underline' ? 'Underlined' : 'Quote saved')
@@ -162,6 +162,7 @@ export function openHighlightMenu(app, q, { fresh = false, full = false, focusNo
         toast('Highlight deleted', 7000, { label: 'Undo', run: async () => { await db.putQuote(copy); await app.refreshHighlights(); if (app.panelName === 'quotes') app.quotes?.render?.(); toast('Highlight restored') } })
       } }, icon('trash', 15), 'Delete')))
   const host = app.viewerWrap || document.body
+  el._close = close
   host.append(el)
   paint()
   if (focusNote) setTimeout(() => ta.focus(), 60)

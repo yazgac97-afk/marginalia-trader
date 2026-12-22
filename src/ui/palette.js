@@ -45,6 +45,7 @@ export function openPalette(getCommands) {
   const wrap = h('div', { class: 'palette-wrap', onpointerdown: e => { if (e.target === wrap) close() } },
     h('div', { class: 'palette' }, h('div', { class: 'palette-head' }, icon('command', 18), input), list,
       h('div', { class: 'palette-foot muted small' }, '↑↓ to move · Enter to run · Esc to close')))
+  wrap._opener = document.activeElement
   document.body.append(wrap)
   render()
   input.focus()

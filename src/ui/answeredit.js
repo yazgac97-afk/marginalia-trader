@@ -5,7 +5,8 @@
 //   3. "Edit answer" → each part gets Edit text · Rewrite with AI · Delete. Every change has Undo.
 // The answer stays plain Markdown + LaTeX, so Copy for OneNote, Save note, cards etc. use the edited version.
 import { marked } from 'marked'
-import { h, icon, toast, renderMarkdown } from './dom.js'
+import { h, icon, toast } from './dom.js'
+import { renderCited as renderMarkdown } from './cites.js'
 import { chat } from '../ai/client.js'
 import { settings } from '../settings.js'
 import { fixMath } from '../ai/texfix.js'
@@ -110,7 +111,20 @@ function paint(api) {
     el.append(tools)
     return el
   }))
+  fitMath(body)
+  if (!api.ro && globalThis.ResizeObserver) { let w = 0; api.ro = new ResizeObserver(() => { if (Math.abs(body.clientWidth - w) > 1) { w = body.clientWidth; fitMath(body) } }); api.ro.observe(body) }
   try { api.onRender?.() } catch {}
+}
+/** 8.14: an inline formula that is wider than the text gets its own scrolling line; everything else stays in the sentence. */
+export function fitMath(body) {
+  if (!body.clientWidth) return
+  for (const k of body.querySelectorAll('.katex')) {
+    if (k.closest('.katex-display')) continue
+    k.classList.remove('math-wide')
+    const room = k.closest('.mdb')?.clientWidth || body.clientWidth
+    // KaTeX breaks a line only between its .base parts: the formula is too wide when one part alone does not fit
+    if ([...k.querySelectorAll('.katex-html > .base')].some(b => b.getBoundingClientRect().width > room - 4)) k.classList.add('math-wide')
+  }
 }
 
 // ---------------------------------------------------------------- menus

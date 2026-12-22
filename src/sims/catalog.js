@@ -15,10 +15,10 @@ export const SIMS = {
     controls: [num('S', 'Spot S', 1000, 8000, 10), num('carry', 'Net carry r − q', -8, 12, 0.1, '%'), num('tau', 'Time to delivery τ', 0, 2, 0.01, 'yr')],
     compute(p) {
       const F = carryF(p.S, pct(p.carry), p.tau, p.mode), basis = p.sign === 'F-S' ? F - p.S : p.S - F
-      const pts = range(0, Math.max(p.tau, 0.01), 60).map(t => [t, carryF(p.S, pct(p.carry), p.tau - t, p.mode)])
+      const pts = range(0, Math.max(p.tau, 0.01), 60).map(t => [t, carryF(p.S, pct(p.carry), Math.max(0, p.tau - t), p.mode)])
       const lo = Math.min(p.S, F), hi = Math.max(p.S, F), pad = Math.max(20, (hi - lo) * 0.25)
       return {
-        readouts: [[p.sign === 'F-S' ? 'Basis (F − S)' : 'Basis (S − F)', nice(basis, p.mode === 'lin' ? 2 : 0)], ['Future', nice(F, p.mode === 'lin' ? 2 : 0)], ['Spot', nice(p.S)]],
+        readouts: [[p.sign === 'F-S' ? 'Basis (F − S)' : 'Basis (S − F)', nice(basis, 2)], ['Future', nice(F, 2)], ['Spot', nice(p.S, 2)]],
         chart: plot({ x: [0, Math.max(p.tau, 0.01)], y: [lo - pad, hi + pad], xlabel: 'time from now (years) → delivery', ylabel: 'price',
           lines: [{ pts, accent: true, label: 'future' }, { pts: [[0, p.S], [Math.max(p.tau, 0.01), p.S]], dash: true, label: 'spot', below: F > p.S }] }),
         note: 'Shrink τ towards zero and the basis closes with it: at delivery the future is the spot.',

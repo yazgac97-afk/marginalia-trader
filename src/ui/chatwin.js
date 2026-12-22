@@ -1,7 +1,8 @@
 // "Ask AI" chat windows: right-click (desktop) or the text-selection menu (Android) on any selected text
 // opens a floating window that answers and keeps the conversation going. Several can be open at once;
 // each can be dragged, resized, pinned on top or popped out into its own OS window.
-import { h, icon, iconBtn, toast, renderMarkdown, lengthSeg } from './dom.js'
+import { h, icon, iconBtn, toast, lengthSeg } from './dom.js'
+import { renderCited as renderMarkdown } from './cites.js'
 import { floatWin } from './floatwin.js'
 import { chat } from '../ai/client.js'
 import { systemPrompt, lengthRule, actionPrompt, ACTIONS, NO_LENGTH } from '../ai/prompts.js'
@@ -68,11 +69,12 @@ export class ChatWindow {
       h('button', { class: 'chip', title: `${label} the selected text`, onclick: () => this.run(id) }, icon(ic, 14), label)))
     this.langSel = h('select', { class: 'mini-select', title: 'Translate into', onchange: e => { settings.targetLanguage = e.target.value } }, LANGUAGES.map(l => h('option', { value: l, selected: l === settings.targetLanguage }, l)))
     this.thread = h('div', { class: 'cw-thread' })
+    const srcBtn = () => opts.anchor && opts.onSource ? h('button', { class: 'link small cw-source', title: 'Open the passage in the book', onclick: () => opts.onSource(opts.anchor) }, 'Show in book') : null
     if (this.gpt && !opts.seed) { // 8.12.2: a chat started before any AI answer — about a selection, or about the book
       this.pageCtx = ''
       opts.pageText?.().then(t => { this.pageCtx = String((t && typeof t === 'object' ? t.text : t) || '') }).catch(() => {})
       const head = this.text
-        ? h('div', { class: 'cw-from sel' }, icon('quote', 13), h('span', {}, `“${snip(this.text, 220)}”`))
+        ? h('div', { class: 'cw-from sel' }, icon('quote', 13), h('span', {}, `“${snip(this.text, 220)}”`), srcBtn())
         : h('div', { class: 'cw-from' }, icon('book', 13), h('span', {}, `Chat about ${opts.source || 'this book'} — ask anything. To ask about a passage, select it and choose “Chat about this”.`))
       this.thread.append(h('div', { class: 'cw-turn' }, head))
     }
@@ -81,7 +83,7 @@ export class ChatWindow {
       h('div', { class: 'cw-ask' }, h('div', { class: 'ai-compose' }, micButton(this.input, { onSend: () => this.ask() }), this.input, this.sendBtn)))
     : h('div', { class: 'cw' },
       h('div', { class: 'cw-ctx' },
-        h('div', { class: 'cw-ctx-head' }, icon('quote', 14), h('span', { class: 'muted small' }, opts.source ? `Selected in ${opts.source}` : 'Selected text'), h('div', { class: 'spacer' }), more),
+        h('div', { class: 'cw-ctx-head' }, icon('quote', 14), h('span', { class: 'muted small' }, opts.source ? `Selected in ${opts.source}` : 'Selected text'), srcBtn(), h('div', { class: 'spacer' }), more),
         opts.image ? h('img', { class: 'cw-img', src: opts.image, alt: '' }) : null, this.text ? quote : null),
       this.tutorBar = opts.tutor ? this.#tutorBar() : null,
       h('div', { class: 'cw-tools' }, this.chips, h('div', { class: 'spacer' }), voiceReplyToggle(), this.langSel,

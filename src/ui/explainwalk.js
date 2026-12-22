@@ -37,6 +37,7 @@ export async function openExplainWalk(app, startId) {
     else if (e.key === 'Escape') close()
   }
   document.addEventListener('keydown', keys)
+  wrap._close = close; wrap._opener = document.activeElement
   document.body.append(wrap)
 
   async function explain(q, out, force) {

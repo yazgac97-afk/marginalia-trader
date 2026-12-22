@@ -162,7 +162,7 @@ export class NoteEditor {
 
   #goLoc(a) {
     if (!a) return
-    if (a.cite) { this.opts.app?.viewer?.goToCitation(a.cite.kind, a.cite.n); return }
+    if (a.cite) { this.opts.app?.goToCitation?.(a.cite.kind, a.cite.n); return }
     const anchor = a.anchor ?? a
     if (this.opts.app?.viewer && (!this.note.bookId || this.note.bookId === this.opts.app.book?.id)) this.opts.app.goToAnchor(anchor)
     else if (this.note.bookId) this.opts.openBook?.(this.note.bookId, anchor)

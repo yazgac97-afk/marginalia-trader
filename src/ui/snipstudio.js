@@ -3,7 +3,8 @@
 // like a conversation — so you can keep going on the same topic.
 import { floatGrip, openChatWindow } from './chatwin.js'
 import { cardsButton } from './cards.js'
-import { h, icon, iconBtn, toast, renderMarkdown, modal, lengthSeg } from './dom.js'
+import { h, icon, iconBtn, toast, modal, lengthSeg } from './dom.js'
+import { renderCited as renderMarkdown } from './cites.js'
 import { chat, AIError } from '../ai/client.js'
 import { SNIP_TOOLS, SNIP_GROUPS, LENSES, DIAGRAM_KINDS, NO_LENGTH, lengthRule, teachLength, chainLength, CHAIN_TOKENS, snipSystem, snipPrompt } from '../ai/prompts.js'
 import { settings, LANGUAGES, hasKey } from '../settings.js'

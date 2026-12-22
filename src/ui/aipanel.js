@@ -1,9 +1,9 @@
 // AI panel: scoped actions (lasso/selection, page, section, whole book), chat Q&A,
 // translation, graph analysis (lasso, page or uploaded/camera image).
-import { h, icon, iconBtn, renderMarkdown as md0, toast, escapeHTML, lengthSeg } from './dom.js'
+import { h, icon, iconBtn, toast, escapeHTML, lengthSeg } from './dom.js'
 import { t } from '../i18n.js'
 
-const renderMarkdown = t => md0(t).replace(/\[(p\.|§)\s?(\d+)(?:\s?[–-]\s?(\d+))?\]/g, (m, k, a, b) => `<a href="#" class="cite" data-kind="${k === 'p.' ? 'p' : '§'}" data-n="${a}" title="Go to ${k === 'p.' ? 'page' : 'section'} ${a}">${k === 'p.' ? 'p.' : '§'}${a}${b ? '–' + b : ''}</a>`)
+import { renderCited as renderMarkdown } from './cites.js'
 import { chat, AIError } from '../ai/client.js'
 import { ACTIONS, MORE_ACTIONS, LENSES, NO_LENGTH, LIT_TOOLS, lengthRule, teachLength, chainLength, CHAIN_TOKENS, actionPrompt, systemPrompt } from '../ai/prompts.js'
 import { documentContext, selectionContext } from '../ai/docindex.js'
@@ -139,7 +139,8 @@ export class AIPanel {
     this.el.append(
       this.ctxEl,
       this.consoleEl = h('div', { class: 'ai-console' },
-        h('div', { class: 'ai-scope-row' }, h('span', { class: 'ai-scope-label' }, '1 · Selected'), this.scopeEl),
+        h('div', { class: 'ai-scope-row' }, h('span', { class: 'ai-scope-label' }, '1 · Selected'), this.scopeEl,
+          this.scopeSel = h('select', { class: 'mini-select ai-scope-select', 'aria-label': 'What the AI reads', onchange: e => this.#pickScope(e.target.value) })), this.scopeWhy = h('div', { class: 'ai-scope-why muted small' }),
         this.readsEl = h('div', { class: 'ai-reads' }),
         h('div', { class: 'ai-step2' }, h('span', { class: 'ai-scope-label' }, '2 · Ask the AI to…'), h('div', { class: 'spacer' }),
           h('button', { class: 'ai-collapse ai-flows-btn', title: 'Flows: cash flows of the operation, formula dissector, worked-example dissector and more', onclick: e => this.#flowsMenu(e.currentTarget) }, icon('chart', 14), h('span', {}, 'Flows'), icon('chevD', 14)), h('span', { class: 'muted small len-lbl' }, 'Length'), this.lenSeg = lengthSeg(settings.answerLength || 'medium', k => { settings.answerLength = k }, { small: true, title: 'Length of new answers: Short / Medium / Long / Extra long (change an existing answer from its own Medium ▾ tag)' }), this.comboSwitch, this.toggleActs),
@@ -157,14 +158,6 @@ export class AIPanel {
     this.#wireSplit(); this.toggleAnswersMax(localStorage.getItem('marginalia.aiMax') === '1')
     if (localStorage.getItem('marginalia.aiFont')) this.el.style.setProperty('--ai-font', localStorage.getItem('marginalia.aiFont') + 'px')
     onSettings(k => { if (k === 'apiKey' && !this.messages.length) this.#renderChat() })
-    // clickable citations [p. 12] / [§3]
-    this.chatEl.addEventListener('click', e => {
-      const a = e.target.closest('.cite')
-      if (!a) return
-      e.preventDefault()
-      this.app.viewer?.goToCitation(a.dataset.kind, +a.dataset.n)
-      if (innerWidth < 900) this.app.closePanel()
-    })
     this.chatEl.addEventListener('click', e => {
       const b = e.target.closest('.regen')
       if (b) { const m = this.messages.find(x => x.id === b.dataset.id); if (m?.redo) m.redo() }
@@ -275,8 +268,13 @@ export class AIPanel {
     this.scopeEl.replaceChildren(...SCOPES.map(([k, label]) => h('button', {
       class: 'seg-btn' + (this.scope === k ? ' on' : ''), disabled: k === 'lasso' && !this.context,
       title: { lasso: 'What you selected, lassoed or grabbed', page: 'The page you are on', pages: 'Pick several pages or chapters', section: 'The whole current chapter', document: 'The entire book' }[k],
-      onclick: () => { if (k === 'pages' && (!pick || this.scope === 'pages')) return openPagePicker(this.app); this.scope = k; this.#renderScope() },
+      onclick: () => this.#pickScope(k),
     }, k === 'lasso' && this.context?.kind === 'lasso' ? 'Lasso' : k === 'pages' && pick ? 'Pages ✓' : label)))
+    // narrow panels: the same five choices as one menu with full names; the reason is written out when Selection is off
+    const FULL = { lasso: this.context ? (this.context.kind === 'selection' ? 'Selection — your selected text' : 'Selection — the area you picked') : 'Selection — select text or an area first', page: 'This page', pages: pick ? `Pages — ${pickLabel(pick)}` : 'Pages — pick pages or chapters…', section: 'This chapter', document: 'Whole book' }
+    this.scopeSel?.replaceChildren(...SCOPES.map(([k]) => h('option', { value: k, disabled: k === 'lasso' && !this.context }, FULL[k])), ...(SCOPES.some(([k]) => k === this.scope) ? [] : [h('option', { value: this.scope }, this.scopeName(this.scope))]))
+    if (this.scopeSel) this.scopeSel.value = this.scope
+    this.scopeWhy?.replaceChildren(...(this.context ? [] : [h('span', {}, 'Nothing is selected in the book. '), h('button', { class: 'link small', onclick: () => { this.app.makeRoom(); this.app.toggleSnip(true) } }, 'Select an area')]))
     const v = this.app.viewer
     const where = {
       lasso: () => this.context ? (this.context.kind === 'selection' ? 'your selected text' : 'the area you lassoed') : 'select text first',
@@ -295,12 +293,13 @@ export class AIPanel {
     const b = this.app.book || {}, short = t => (t || '').length > 38 ? t.slice(0, 36) + '…' : (t || '')
     const page = this.app.viewer?.currentAnchor?.()?.page
     const loc = this.app.locationLabel?.() || ''
-    const pg = page != null ? `p. ${page + 1}` : loc
+    const name = i => this.app.viewer?.pageName?.(i) || `p. ${i + 1}`
+    const pg = page != null ? name(page) : loc
     const pick = this.app.picked
     if (scope === 'lasso') {
       const k = this.context?.kind
       const cpage = this.context?.anchor?.page
-      const where = cpage != null ? `p. ${cpage + 1}` : loc
+      const where = cpage != null ? name(cpage) : loc
       return [k === 'selection' ? 'Selected passage' : k === 'image' ? 'Captured image' : 'Lassoed area', short(b.title), where].filter(Boolean).join(' · ')
     }
     if (scope === 'page') return ['Current page', short(b.title), pg].filter(Boolean).join(' · ')
@@ -315,6 +314,12 @@ export class AIPanel {
   setPicked(pick) { this.scope = 'pages'; this.#renderScope() }
   refreshScope() { this.#renderScope() }
   setScope(k) { if (k === 'lasso' && !this.context) return; this.scope = k; this.#renderScope() }
+
+  #pickScope(k) {
+    if (k === 'pages' && (!this.app.picked || this.scope === 'pages')) { this.#renderScope(); return openPagePicker(this.app) }
+    if (k === 'lasso' && !this.context) return this.#renderScope()
+    this.scope = k; this.#renderScope()
+  }
 
   #renderContext() {
     const c = this.context
@@ -368,7 +373,7 @@ export class AIPanel {
         this.#editable(m)
       }),
       h('div', { class: 'spacer' }),
-      m.anchor ? h('button', { class: 'mini-btn labelled', title: 'Go back to the passage this answer is about', onclick: () => { this.app.goToAnchor(m.anchor); if (innerWidth < 900) this.app.closePanel() } }, icon('back', 13), 'Source') : null,
+      m.anchor ? h('button', { class: 'mini-btn labelled', title: 'Go back to the passage this answer is about', onclick: () => this.app.goToAnchor(m.anchor) }, icon('back', 13), 'Source') : null,
       h('button', { class: 'mini-btn labelled primary-soft', title: 'Save this answer to the Notebook, linked to its source', onclick: () => this.app.notes.quickSave({ body: m.display, excerpt: m.excerpt || '', anchor: m.anchor, label: m.source || m.label, source: 'AI answer' }) }, icon('note', 13), 'Save note'),
       h('button', { class: 'mini-btn labelled chat-btn', title: 'Chat with this answer, ChatGPT style — ask follow-ups in a chat window', onclick: () => openChatWindow({ text: '', context: m.excerpt || '', source: `“${this.app.book?.title || ''}”`, meta: () => this.app.aiMeta?.() || {}, onNote: (md, t) => this.app.floatNote?.(null, { body: md, label: t }), gpt: true, seed: { title: m.label || 'AI answer', answer: m.display } }) }, icon('message', 13), 'Chat'),
       oneNoteButton(() => m.display),
@@ -480,13 +485,18 @@ export class AIPanel {
     return out
   }
 
-  async #scopeText(scope, question, status = s => this.#status(s), signal = undefined) {
+  /** 8.14: what a request is about is fixed the moment you ask — page, chapter, selection. Turning pages later changes nothing. */
+  #pin(scope) {
+    const v = this.app.viewer, ctx = this.context
+    return { ctx, page: this.app.book?.format === 'pdf' ? v?.currentPage : undefined, anchor: (scope === 'lasso' && ctx?.anchor) || v?.currentAnchor?.() || null, source: this.sourceLabel(scope) }
+  }
+  async #scopeText(scope, question, status = s => this.#status(s), signal = undefined, pin = this.#pin(scope)) {
     const v = this.app.viewer
     if (scope === 'lasso') {
-      if (!this.context) throw new AIError('Lasso or select something first.')
-      return { title: this.context.kind === 'selection' ? 'Selection' : 'Lasso', text: this.context.text || '' }
+      if (!pin.ctx) throw new AIError('Lasso or select something first.')
+      return { title: pin.ctx.kind === 'selection' ? 'Selection' : 'Lasso', text: pin.ctx.text || '' }
     }
-    if (scope === 'page') return v.getPageText()
+    if (scope === 'page') return v.getPageText(pin.page)
     if (scope === 'pages') {
       const pick = this.app.picked
       if (!pick) throw new AIError('Pick some pages first (the “Pages…” button).')
@@ -495,7 +505,7 @@ export class AIPanel {
       const ctx = await selectionContext(text, { key: `${this.app.book.id}:${hash(pickLabel(pick) + JSON.stringify(pick.pages || pick.sections))}`, question, onProgress: status, signal })
       return { title: pickLabel(pick), text: ctx.text }
     }
-    if (scope === 'section') { status('Reading section…'); return v.getSectionInfo() }
+    if (scope === 'section') { status('Reading section…'); return v.getSectionInfo(pin.page) }
     const guard = this.app.book.litMode && this.app.book.spoilerGuard !== false
     if (scope === 'sofar' || (scope === 'document' && guard)) {
       status('Reading the book up to here…')
@@ -556,24 +566,25 @@ export class AIPanel {
     const tpair = action === 'translate' ? (pair || currentPair()) : null // 8.5: the language pair (Turkish first)
     const akey = (action === 'combo' ? 'combo-' + extra.join('-') : action === 'diagram' ? 'diagram-' + (extra || 'auto') : action === 'translate' ? 'translate-' + tpair.map(x => x || 'auto').join('-') : action) + (len ? '.' + len : '')
     const label = `${action === 'combo' ? extra.map(a => LENSES[a][0]).join(' + ') : action === 'diagram' ? 'Diagram — ' + (DIAGRAM_KINDS.find(k => k[0] === (extra || 'auto'))?.[1] || '') : ACTIONS[action]?.label || action} · ${this.scopeName(scope)}`
+    const pin = this.#pin(scope), where = ['teach', 'memorize', 'keyformulas', 'essence', 'reasoning', ...FLOWS].includes(action) ? this.#whereInBook() : null
     await this.#exchange({
       display: label + (action === 'translate' ? ` · ${pairLabel(tpair)}` : ''),
-      label,
+      label, pin,
       len, relen: len ? (L, md) => this.run(action, { scope, extra, force: true, length: L, prev: md, pair }) : null,
       cacheKey: force || prev ? null : this.#cacheKey(akey, scope),
       storeKey: this.#cacheKey(akey, scope),
       redo: () => this.run(action, { scope, extra, force: true, length: len, pair }),
       build: async (io = {}) => {
-        const { title, text } = await this.#scopeText(scope, undefined, io.status, io.signal)
+        const { title, text } = await this.#scopeText(scope, undefined, io.status, io.signal, pin)
         if (!text?.replace(/\[(p\.|§)\s?\d+\]/g, '').trim()) throw new AIError('No text found here. Scanned PDF pages have no text layer — use More → “Transcribe page (OCR)” or “Analyze graph”.')
-        const ex = action === 'translate' ? translateExtra(tpair) : action === 'define' ? (this.context?.context || '') : ['teach', 'memorize', 'keyformulas', 'essence', 'reasoning', ...FLOWS].includes(action) ? await this.#whereInBook() : extra
+        const ex = action === 'translate' ? translateExtra(tpair) : action === 'define' ? (pin.ctx?.context || '') : where ? await where : extra
         const content = [{ type: 'text', text: actionPrompt(action, scope, clip(text), ex) + (action === 'teach' ? teachLength(len) : action === 'reasoning' ? chainLength(len) : len ? lengthRule(len, prev) : '') }]
-        if (scope === 'lasso' && this.context?.image && !['translate', 'define'].includes(action)) content.unshift({ type: 'image', dataURL: this.context.image })
+        if (scope === 'lasso' && pin.ctx?.image && !['translate', 'define'].includes(action)) content.unshift({ type: 'image', dataURL: pin.ctx.image })
         // 8.8.2: Teach me sees the page itself, so the book's figures can be redrawn and explained
-        else if ((['teach', 'memorize', 'keyformulas', 'reasoning', ...FLOWS].includes(action) || (action === 'diagram' && extra === 'cashflow')) && ['page', 'section'].includes(scope) && this.app.viewer?.capturePage) { try { const img = await this.app.viewer.capturePage(); if (img) content.unshift({ type: 'image', dataURL: img }) } catch {} }
-        return { content, excerpt: scope === 'lasso' ? this.context?.text : '', anchor: scope === 'lasso' ? this.context?.anchor : this.app.viewer.currentAnchor(), sublabel: scope === 'pages' ? undefined : title,
+        else if ((['teach', 'memorize', 'keyformulas', 'reasoning', ...FLOWS].includes(action) || (action === 'diagram' && extra === 'cashflow')) && ['page', 'section'].includes(scope) && this.app.viewer?.capturePage) { try { const img = await this.app.viewer.capturePage(pin.page); if (img) content.unshift({ type: 'image', dataURL: img }) } catch {} }
+        return { content, excerpt: scope === 'lasso' ? pin.ctx?.text : '', anchor: pin.anchor, sublabel: scope === 'pages' ? undefined : title,
           maxTokens: action === 'teach' ? ({ short: 6000, long: 16000, xl: 20000 }[len] || 12000) : action === 'reasoning' ? (CHAIN_TOKENS[len] || 2500) : len === 'xl' ? 12000 : action === 'memorize' ? 12000 : action === 'keyformulas' ? 10000 : FLOWS.includes(action) ? (action === 'dissectarg' ? 5000 : 10000) : action === 'diagram' && extra === 'cashflow' ? 10000 : ['diagram', 'combo'].includes(action) || len === 'long' ? 8000 : undefined, model: (action === 'translate' && text.length < 4000) || action === 'define' ? settings.fastModel : undefined, webSearch: (action === 'search' || (action === 'teach' && ['long', 'xl'].includes(len))) && settings.webSearch && settings.provider === 'anthropic', continues: action === 'teach' ? 4 : 2,
-          onDone: action === 'define' && settings.saveWords ? t => this.app.saveWord?.(this.context?.text || text, t, this.context?.context) : null }
+          onDone: action === 'define' && settings.saveWords ? t => this.app.saveWord?.(pin.ctx?.text || text, t, pin.ctx?.context, pin.anchor) : null }
       },
     })
   }
@@ -589,10 +600,10 @@ export class AIPanel {
     else if (!image) return toast(action === 'graph' ? 'No figure found — use the lasso around the graph, or “Image…” to upload a photo' : 'This works on PDF pages, lassoed areas and images')
     const names = { ocr: ['Transcribe this page', 'Transcription (OCR)'], latex: ['Convert to LaTeX', '→ LaTeX'], mathexplain: ['Explain math', 'Explain math'], graph: ['Analyze graph', 'Graph analysis'] }
     const [display, label] = names[action] || [action, action]
-    const where = scope === 'lasso' ? 'Lasso' : this.app.locationLabel()
-    await this.#exchange({
+    const where = scope === 'lasso' ? 'Lasso' : this.app.locationLabel(), pin = this.#pin(scope)
+    await this.#exchange({ pin,
       display: `${display} · ${where}`, image, label: `${label} · ${where}`,
-      build: async () => ({ figures: image && ['latex', 'ocr'].includes(action) ? [image] : null, content: [...(image ? [{ type: 'image', dataURL: image }] : []), { type: 'text', text: actionPrompt(action, scope, clip(text, 6000), extra) }], excerpt: text.slice(0, 300), anchor: this.context?.anchor || this.app.viewer.currentAnchor(),
+      build: async () => ({ figures: image && ['latex', 'ocr'].includes(action) ? [image] : null, content: [...(image ? [{ type: 'image', dataURL: image }] : []), { type: 'text', text: actionPrompt(action, scope, clip(text, 6000), extra) }], excerpt: text.slice(0, 300), anchor: pin.anchor || this.app.viewer.currentAnchor(),
         model: ['ocr', 'latex', 'mathexplain'].includes(action) ? settings.model : undefined, maxTokens: ['ocr', 'latex'].includes(action) ? 8000 : action === 'mathexplain' ? 5000 : undefined }),
     })
   }
@@ -624,7 +635,7 @@ export class AIPanel {
     const setStatus = t => { ai.status = t; if (ai.statusEl) ai.statusEl.textContent = t }
     try {
       for (const [k, p] of pages.entries()) {
-        setStatus(`Page ${p + 1} · ${k + 1} of ${n}…`)
+        setStatus(`${v.pageName?.(p) || 'Page ' + (p + 1)} · ${k + 1} of ${n}…`)
         const image = await v.capturePageAt(p)
         const hint = (await v.pageText(p).catch(() => '')) || ''
         const prev = ai.display
@@ -665,13 +676,14 @@ export class AIPanel {
     if (WANTS_IMAGE.test(q)) this.showImages(q)
     const scope = this.scope
     const len = length || settings.answerLength || 'medium'
+    const pin = this.#pin(scope)
     await this.#exchange({
-      display: q, label: `Q&A · ${this.scopeName(scope)}`, len, relen: (L, md) => this.ask(q, { length: L, prev: md }),
+      display: q, label: `Q&A · ${this.scopeName(scope)}`, pin, len, relen: (L, md) => this.ask(q, { length: L, prev: md }),
       build: async (io = {}) => {
-        const { title, text } = await this.#scopeText(scope, q, io.status, io.signal)
+        const { title, text } = await this.#scopeText(scope, q, io.status, io.signal, pin)
         const content = [{ type: 'text', text: `<text source="${escapeHTML(title || scope)}">\n${clip(text)}\n</text>\n\nQuestion: ${q}${lengthRule(len, prev)}` }]
-        if (scope === 'lasso' && this.context?.image) content.unshift({ type: 'image', dataURL: this.context.image })
-        return { content, maxTokens: len === 'xl' ? 12000 : len === 'long' ? 8000 : undefined, anchor: this.app.viewer.currentAnchor(), followUp: true, webSearch: settings.webSearch && settings.provider === 'anthropic' && /\b(search|look up|latest|current|today|news|web)\b/i.test(q) }
+        if (scope === 'lasso' && pin.ctx?.image) content.unshift({ type: 'image', dataURL: pin.ctx.image })
+        return { content, maxTokens: len === 'xl' ? 12000 : len === 'long' ? 8000 : undefined, anchor: pin.anchor, excerpt: scope === 'lasso' ? pin.ctx?.text?.slice(0, 600) : '', followUp: true, webSearch: settings.webSearch && settings.provider === 'anthropic' && /\b(search|look up|latest|current|today|news|web)\b/i.test(q) }
       },
     })
   }
@@ -685,13 +697,13 @@ export class AIPanel {
   }
   #replacing = null
 
-  async #exchange({ display, image, label, build, cacheKey, storeKey, redo, len, relen }) {
+  async #exchange({ display, image, label, build, cacheKey, storeKey, redo, len, relen, pin = this.#pin(this.scope) }) {
     const replace = this.#replacing && this.messages.includes(this.#replacing) ? this.#replacing : null
     this.#replacing = null
     let user = { role: 'user', display, image }
     const ai = { role: 'assistant', display: '', label: len ? `${label} · ${len === 'xl' ? 'Extra long' : len[0].toUpperCase() + len.slice(1)}` : label, status: 'Thinking…', id: Math.random().toString(36).slice(2), redo, len, relen,
       // 8.4: the answer remembers where it came from, even if you turn pages while it is written
-      source: replace?.source || this.sourceLabel(), anchor: replace?.anchor || this.context?.anchor || this.app.viewer?.currentAnchor?.() || null, excerpt: replace?.excerpt || this.context?.text?.slice(0, 600) || '' }
+      source: replace?.source || pin.source, anchor: replace?.anchor || pin.anchor, excerpt: replace?.excerpt || pin.ctx?.text?.slice(0, 600) || '' }
     if (replace) {
       // same question, new length: the new answer takes the old one's place (no new message pair)
       const i = this.messages.indexOf(replace)
@@ -722,7 +734,7 @@ export class AIPanel {
         }
       }
       const b = await build({ status: setStatus, signal: ctrl.signal })
-      ai.excerpt = b.excerpt; ai.anchor = b.anchor
+      if (!replace) { ai.excerpt = b.excerpt; ai.anchor = b.anchor || ai.anchor }
       if (b.sublabel && !ai.label.includes(b.sublabel)) { ai.label = `${ai.label} · ${b.sublabel}`; ai.el.querySelector('.msg-foot .muted').textContent = ai.len && ai.relen ? ai.label.replace(/ · (Short|Medium|Long|Extra long)\b/, '') : ai.label }
       user.api = b.content
       // history: previous exchanges without their big <text> blocks

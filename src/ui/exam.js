@@ -5,7 +5,7 @@ import { floatWin } from './floatwin.js'
 import { chat } from '../ai/client.js'
 import { settings, hasKey } from '../settings.js'
 import { db, uid } from '../db.js'
-import { sourceSelect, sourceText, fitText, goToRef } from './sources.js'
+import { sourceSelect, sourceText, fitText, goToRef, refLabel } from './sources.js'
 import { ONENOTE } from '../edition.js'
 import { gradeLocal, pendingIds, applyGrades, markError, selfGrade, summarize, scoreLine } from './examgrade.js'
 
@@ -117,7 +117,7 @@ Reply with ONLY a JSON array:
       }
       const reveal = () => {
         card.querySelectorAll('.exam-opt').forEach((b, j) => { b.disabled = true; b.classList.toggle('right', j === +q.answer); b.classList.toggle('wrong', j === ex.answers[i] && j !== +q.answer) })
-        card.append(h('div', { class: 'exam-expl' }, md(q.explanation || ''), q.ref ? h('button', { class: 'link small', onclick: () => goToRef(reader, q.ref) }, '→ ' + q.ref) : null))
+        card.append(h('div', { class: 'exam-expl' }, md(q.explanation || ''), q.ref ? h('button', { class: 'link small', onclick: () => goToRef(reader, q.ref) }, '→ ' + refLabel(reader, q.ref)) : null))
       }
       const head = h('div', { class: 'exam-qhead' }, h('span', { class: 'tag' }, `${i + 1} / ${ex.qs.length}`), h('span', { class: 'muted small' }, q.topic || ''))
       let ctrl
@@ -207,7 +207,7 @@ Reply with ONLY a JSON array:
         h('div', { class: 'exam-score ' + cls }, h('b', {}, sum.final ? pct + '%' : '…'), h('span', {}, `${scoreLine(sum)} · ${fmtT(secs)}`)),
         h('div', { class: 'exam-topics' }, h('h4', {}, 'By topic'), tl.map(x => h('div', { class: 'exam-topic' },
           h('span', {}, x.t), h('div', { class: 'exam-bar' }, h('div', { class: gradeCls(x.pct), style: { width: Math.max(4, x.pct) + '%' } })), h('b', {}, x.pct + '%'),
-          x.refs.size ? h('span', { class: 'exam-refs' }, [...x.refs].slice(0, 3).map(r => h('button', { class: 'link small', title: 'Re-read', onclick: () => goToRef(reader, r) }, r))) : null)))),
+          x.refs.size ? h('span', { class: 'exam-refs' }, [...x.refs].slice(0, 3).map(r => h('button', { class: 'link small', title: 'Re-read', onclick: () => goToRef(reader, r) }, refLabel(reader, r)))) : null)))),
       waiting.length ? h('div', { class: 'exam-weak' }, icon('clock', 16), h('span', {}, h('b', {}, `${waiting.length} awaiting grading. `), 'Final %, history and weak topics wait until every answer has a grade.'),
         h('div', { class: 'spacer' }), h('button', { class: 'btn small primary', onclick: async () => { await gradePending(ex); showResult(ex) } }, icon('refresh', 14), ' Grade the waiting answers')) : null,
       !sum.final ? null : weak.length ? h('div', { class: 'exam-weak' }, icon('target', 16), h('span', {}, h('b', {}, 'Weak topics: '), weak.join(', '))) : h('div', { class: 'exam-weak good' }, '✓ No weak topics — well done'),
@@ -234,7 +234,7 @@ Reply with ONLY a JSON array:
           r.feedback ? h('div', { class: 'muted small' }, r.feedback) : null,
           wait ? h('div', { class: 'row' }, h('span', { class: 'muted small' }, 'Grade it yourself:'), [[0, '0'], [0.5, '½'], [1, '1']].map(([v, l]) => h('button', { class: 'btn small', onclick: async () => { selfGrade(res, i, v); await persist(ex); showResult(ex) } }, l))) : null,
           q.explanation ? h('div', { class: 'exam-expl' }, md(q.explanation)) : null,
-          q.ref ? h('button', { class: 'link small', onclick: () => goToRef(reader, q.ref) }, '→ ' + q.ref) : null)
+          q.ref ? h('button', { class: 'link small', onclick: () => goToRef(reader, q.ref) }, '→ ' + refLabel(reader, q.ref)) : null)
       })))
   }
   return win

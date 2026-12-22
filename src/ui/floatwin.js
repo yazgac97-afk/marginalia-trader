@@ -225,6 +225,7 @@ export function floatWin({ title = '', iconName = 'note', body, cls = '', key = 
     },
   }
   open.add(api)
+  el._close = () => api.close(); el._opener = document.activeElement
   document.body.append(el)
   place(); paintPin(); paintPop()
   addEventListener('resize', () => { if (!closed) { maxed ||= small(); place() } })

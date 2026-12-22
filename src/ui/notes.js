@@ -58,7 +58,7 @@ export class NotesPanel {
   async quickSave(ctx = {}) {
     const app = this.app
     const note = { id: uid(), bookId: app.book.id, bookTitle: app.book.title, title: ctx.title || '', body: ctx.body || '', excerpt: ctx.excerpt || '', image: ctx.image || null,
-      anchor: ctx.anchor || app.viewer?.currentAnchor(), label: ctx.label || app.locationLabel(), chapter: app.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now(), source: ctx.source || '' }
+      anchor: ctx.anchor || app.viewer?.currentAnchor(), label: ctx.label || app.labelFor?.(ctx.anchor) || app.locationLabel(), chapter: app.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now(), source: ctx.source || '' }
     await db.putNote(note)
     if (app.panelName === 'notes') this.render()
     toast(`Saved to Notebook · ${note.label || app.book.title}`, 7000, { label: 'Open note', run: () => this.edit(note) })
@@ -69,7 +69,7 @@ export class NotesPanel {
   edit(note = null, ctx = {}) {
     const app = this.app
     note ??= { id: uid(), bookId: app.book.id, bookTitle: app.book.title, title: '', body: ctx.body || '', excerpt: ctx.excerpt || '', image: ctx.image || null,
-      anchor: ctx.anchor || app.viewer?.currentAnchor(), label: ctx.label || app.locationLabel(), chapter: app.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now() }
+      anchor: ctx.anchor || app.viewer?.currentAnchor(), label: ctx.label || app.labelFor?.(ctx.anchor) || app.locationLabel(), chapter: app.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now() }
     this.editor = new NoteEditor({
       note, app, compact: true,
       onClose: () => this.render(),
@@ -94,6 +94,7 @@ export class Notebook {
     this.opts = opts
     if (opts.bookId) this.filter.book = opts.bookId
     this.el = h('div', { class: 'screen notebook' + (opts.overlay ? ' overlay' : '') })
+    this.el._close = () => this.close()
   }
   async init() {
     this.books = await db.books()

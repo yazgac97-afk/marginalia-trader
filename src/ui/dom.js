@@ -203,6 +203,8 @@ export function modal({ title, body, actions = [], onClose, wide }) {
       h('div', { class: 'modal-body' }, body),
       actions.length ? h('div', { class: 'modal-actions' }, actions.map(a =>
         h('button', { class: 'btn ' + (a.primary ? 'primary' : ''), onclick: async () => { if ((await a.onclick?.()) !== false) close() } }, a.label))) : null))
+  wrap._close = close // Esc and Android Back close it the proper way (layers.js)
+  if (document.activeElement && document.activeElement !== document.body) wrap._opener = document.activeElement
   document.body.append(wrap)
   return { close, el: wrap }
 }

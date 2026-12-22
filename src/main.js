@@ -21,7 +21,9 @@ import { SnipStudio } from './ui/snipstudio.js'
 import { copyEquation, copyText } from './ui/clip.js'
 import { diagramAction } from './ui/diagram.js'
 import { installContextMenu, watchDocument } from './ui/ctxmenu.js'
-import { fwHooks, closeTopFloat } from './ui/floatwin.js'
+import { fwHooks } from './ui/floatwin.js'
+import { closeTopLayer, installEsc } from './ui/layers.js'
+import { installCites } from './ui/cites.js'
 import { installI18n, uiLang, setUiLang, langSwitch } from './i18n.js'
 import { ONENOTE, TRADERMATH, APP_NAME } from './edition.js'
 
@@ -37,7 +39,9 @@ class Shell {
     this.library = new Library(this)
     this.applyTheme()
     onSettings(k => { if (k === 'theme') this.applyTheme() })
-    fwHooks.onDetach = d => { watchDocument(d); installI18n(d) }
+    fwHooks.onDetach = d => { watchDocument(d); installI18n(d); installCites(d) }
+    installCites()
+    installEsc(() => { const r = this.reader; if (r?.lasso?.active) { r.toggleLasso(false); return true } if (r?.snipper?.active) { r.toggleSnip(false); return true } return false })
     installContextMenu(() => {
       const r = this.reader?.book ? this.reader : null
       return {
@@ -59,7 +63,6 @@ class Shell {
       const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)
       if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); this.palette() }
       else if (e.key === 'F11') { e.preventDefault(); this.toggleFullscreen() }
-      else if (e.key === 'Escape' && $('.popover')) { document.querySelectorAll('.popover').forEach(p => p.remove()) }
       else if (e.key === '?' && !typing && !$('.modal-wrap')) shortcutsHelp(modal)
     })
   }
@@ -208,12 +211,7 @@ class Shell {
 
   /** Android back button: close overlays → panel → reader. Return false to exit app. */
   back() {
-    const m = $('.modal-wrap, .palette-wrap'); if (m) { m.remove(); return true }
-    const nb = $('.notebook.overlay'); if (nb) { nb.querySelector('.topbar .icon-btn')?.click(); return true }
-    const small = $('.ctx-menu, .sel-bubble, .hl-menu, .eq-pop'); if (small) { small.remove(); return true }
-    if (this.reader?.selPop) { this.reader.hideSelectionPopup(); this.reader.viewer?.clearSelection?.(); return true }
-    const pop = $('.popover, .sel-popup, .lasso-sheet, .footnote-pop'); if (pop) { pop.remove(); return true }
-    if (closeTopFloat()) return true
+    if (closeTopLayer()) return true // the same rule as Esc: the top layer first (layers.js)
     if (this.reader?.el?.classList.contains('panel-open')) { this.reader.closePanel(); return true }
     if (this.reader?.lasso?.active) { this.reader.toggleLasso(false); return true }
     if (this.reader?.snipper?.active) { this.reader.toggleSnip(false); return true }

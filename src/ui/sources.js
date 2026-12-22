@@ -67,6 +67,11 @@ export async function fitText(text, { key, question, status } = {}) {
 export function goToRef(reader, ref) {
   const m = /(p\.|§)\s?(\d+)/.exec(String(ref || ''))
   if (!m || !reader?.viewer) return false
-  reader.viewer.goToCitation(m[1] === '§' ? '§' : 'p', +m[2])
+  reader.goToCitation(m[1] === '§' ? '§' : 'p', +m[2])
   return true
+}
+/** How a reference is shown: the same name for the page as everywhere else. */
+export function refLabel(reader, ref) {
+  const m = /(p\.|§)\s?(\d+)/.exec(String(ref || ''))
+  return m && reader?.refName ? reader.refName(m[1] === '§' ? '§' : 'p', +m[2]) : String(ref || '')
 }

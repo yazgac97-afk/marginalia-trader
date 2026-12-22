@@ -88,6 +88,7 @@ export function showContextMenu(info) {
   if (!items.length) return false
   const xBtn = h('button', { class: 'ctx-x', title: 'Close', onclick: () => done() }, icon('x', 15))
   const menu = h('div', { class: 'ctx-menu', role: 'menu', onpointerdown: e => e.stopPropagation(), oncontextmenu: e => e.preventDefault() }, xBtn, items)
+  menu._close = done; menu._opener = doc.activeElement
   doc.body.append(menu)
   openDocs.add(doc)
   const W = win.innerWidth, H = win.innerHeight, r = menu.getBoundingClientRect()

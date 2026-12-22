@@ -94,7 +94,7 @@ function bibtex(d) {
 }
 
 /** Page label of a highlight (PDF page, or the book's printed page list when known). */
-export const quotePage = q => q?.page ?? (q?.anchor?.page != null ? q.anchor.page + 1 : null)
+export const quotePage = q => q?.page ?? q?.anchor?.label ?? (q?.anchor?.page != null ? q.anchor.page + 1 : null)
 
 /** Metadata read from the book file itself (EPUB/MOBI: publisher, date, ISBN; PDF: author/title). */
 export async function fileMeta(book) {

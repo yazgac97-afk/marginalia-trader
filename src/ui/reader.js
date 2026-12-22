@@ -34,6 +34,8 @@ import { floatWin, closeUnpinned } from './floatwin.js'
 import { NoteEditor } from './noteeditor.js'
 import { openChatWindow } from './chatwin.js'
 import { showContextMenu } from './ctxmenu.js'
+import { readerParts, popMenu } from './readerparts.js'
+import { layer } from './layers.js'
 
 const SIMPLE = new Set(['txt', 'md', 'html', 'docx', 'article'])
 
@@ -71,6 +73,7 @@ export class Reader {
     const isPDF = this.book.format === 'pdf'
     const Viewer = isPDF ? (await import('../reader/pdfviewer.js')).PDFViewer : (await import('../reader/flowviewer.js')).FlowViewer
     this.viewer = new Viewer(this.viewerHost)
+    this.viewer.docId = this.book.id // 8.14: every anchor carries the book and the physical page
     if (isPDF && this.book.hiddenText) this.viewer.hiddenText = this.book.hiddenText // 8.5: translated PDF
     this.#wireViewer()
     this.applyAppearance()
@@ -100,9 +103,11 @@ export class Reader {
     this.checkScanned().catch(e => console.warn('ocr check', e))
     if (this.book.format === 'pdf') this.bottomExtra.replaceChildren(
       iconBtn('zoomOut', 'Zoom out', () => this.viewer.setZoom(this.viewer.zoom / 1.15)),
-      this.zoomLabel = h('button', { class: 'zoom-label', title: 'Fit width', onclick: () => this.viewer.setZoom(1) }, '100%'),
+      this.zoomLabel = h('button', { class: 'zoom-label', title: 'Page size: fit width, fit page or a fixed zoom (100% = actual size)', onclick: e => this.zoomMenu(e.currentTarget) }),
       iconBtn('zoomIn', 'Zoom in', () => this.viewer.setZoom(this.viewer.zoom * 1.15)))
-    this.viewer.on('zoom', z => { if (this.zoomLabel) this.zoomLabel.textContent = Math.round(z * 100) + '%' })
+    const paintZoom = () => this.zoomLabel?.replaceChildren(h('b', {}, Math.round(this.viewer.zoom * 100) + '%'),
+      this.viewer.zoomMode === 'fixed' ? null : h('span', { class: 'zoom-mode' }, this.viewer.zoomMode === 'page' ? 'Fit page' : 'Fit width'))
+    if (isPDF) { paintZoom(); this.viewer.on('zoom', paintZoom) }
     if (!settings.guideV5) {
       const tip = h('div', { class: 'whatsnew' }, icon('sparkles', 16),
         h('span', {}, h('b', {}, 'New: '), 'hold the mouse & drag to grab an area · ', h('kbd', {}, 'P'), ' picks several pages for the AI'),
@@ -114,7 +119,7 @@ export class Reader {
 
   close() {
     closeUnpinned()
-    this.unsub?.()
+    this.unsub?.(); this.offLayout?.(); this._tabsRO?.disconnect(); clearTimeout(this._say)
     this.tracker?.dispose()
     this.tts?.stop()
     document.querySelector('.footnote-pop')?.remove()
@@ -134,6 +139,7 @@ export class Reader {
       raf = 0
       if (busy || !top.isConnected || !top.clientWidth) return
       busy = true
+      top.classList.toggle('narrow', top.clientWidth < 700)
       top.classList.remove(...LEVELS)
       for (let i = 0; i <= LEVELS.length; i++) {
         if (top.scrollWidth <= top.clientWidth + 1) break
@@ -149,35 +155,35 @@ export class Reader {
   }
 
   #build() {
-    this.titleEl = h('div', { class: 'title-stack' }, h('div', { class: 'book-title' }, this.book.title), this.sectionEl = h('div', { class: 'book-section' }, ''))
+    this.titleEl = h('button', { class: 'title-stack', title: 'Full title, chapter and page', onclick: e => this.titlePop(e.currentTarget) }, h('span', { class: 'book-title' }, this.book.title), this.sectionEl = h('span', { class: 'book-section' }, ''))
     const tool = (ic, label, title, fn, cls = '') => h('button', { class: 'icon-btn tool ' + cls, title, 'aria-label': label, onclick: fn }, icon(ic), h('span', { class: 'tb-label' }, label))
     this.snipBtn = tool('crop', 'Grab', 'Grab an area  (S)\nOr just press and hold on the page, then drag.\nImage → Text for OneNote, explain formulas, symbols, worked examples.', () => this.toggleSnip())
     this.lassoBtn = tool('lasso', 'Lasso', 'Lasso  (L)\nCircle any text or graph with a free-hand loop.', () => this.toggleLasso(), 'lasso-tool')
     this.pagesBtn = tool('cards', 'Pages', 'Pick pages & chapters  (P)\nChoose several pages or chapters → copy, convert to OneNote, or ask the AI.', () => openPagePicker(this))
-    this.bmBtn = iconBtn('bookmark', 'Bookmark this page (B)', () => this.bookmarks.toggle(), 'bm-tool')
-    this.mathBtn = tool('sigma', 'Math', 'Math mode  (M)\nAdds → LaTeX and step-by-step math to every menu.', () => this.toggleMath(), 'math-btn' + (this.book.mathMode ? ' active' : ''))
-    this.litBtn = tool('bookopen', 'Literary', 'Literary mode  (E)\nNovels & philosophy: story so far, characters, themes, close reading, argument maps, concepts, objections — with a spoiler guard.', () => this.toggleLit(), 'lit-btn' + (this.book.litMode ? ' active' : ''))
+    this.bmBtn = iconBtn('bookmark', 'Bookmark this page (B)', () => this.bookmarks.toggle(), 'bm-tool tb-sec')
+    this.mathBtn = tool('sigma', 'Math', 'Math mode  (M)\nAdds → LaTeX and step-by-step math to every menu.', () => this.toggleMath(), 'tb-sec math-btn' + (this.book.mathMode ? ' active' : ''))
+    this.litBtn = tool('bookopen', 'Literary', 'Literary mode  (E)\nNovels & philosophy: story so far, characters, themes, close reading, argument maps, concepts, objections — with a spoiler guard.', () => this.toggleLit(), 'tb-sec lit-btn' + (this.book.litMode ? ' active' : ''))
     this.tts = new ReadAloud(this)
     const top = h('header', { class: 'topbar reader-top' },
       iconBtn('back', 'Library', () => this.shell.showLibrary()),
       this.titleEl,
       h('div', { class: 'spacer' }),
-      iconBtn('toc', 'Contents', () => this.openPanel('toc'), 'toc-tool'),
-      iconBtn('search', 'Search in book (Ctrl+F)', () => this.openPanel('search')),
+      iconBtn('toc', 'Contents', () => this.openPanel('toc'), 'toc-tool tb-sec'),
+      iconBtn('search', 'Search in book (Ctrl+F)', () => this.openPanel('search'), 'search-tool tb-sec'),
       h('span', { class: 'tb-divider' }),
       this.selectBtn = h('button', { class: 'icon-btn tool select-btn', title: 'Select what to work on: this page, several pages, chapters, part of a page…', onclick: e => this.selectMenu(e.currentTarget) }, icon('crop'), h('span', { class: 'tb-label always' }, 'Select'), icon('chevD', 14)),
-      this.ocrBtn = h('button', { class: 'icon-btn tool ocr-btn', title: 'Image → Text  (O)\nDrag a box over anything: it becomes text with the math intact, ready for OneNote.', onclick: () => this.startImageToText() }, icon('ocr'), h('span', { class: 'tb-label always' }, 'Image → Text')),
-      this.trBtn = h('button', { class: 'icon-btn tool tr-btn', onmouseenter: e => { e.currentTarget.title = `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)` }, title: `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)`, onclick: e => translateMenu(this, e.currentTarget) }, icon('translate'), h('span', { class: 'tb-label always' }, 'Translate')),
-      this.clearBtn = h('button', { class: 'icon-btn tool clear-btn', title: 'Clear selections — the selected text, boxes, lasso, picked pages and your grabs (highlights and notes stay). Undo right after.', onclick: () => this.clearSelections() }, icon('refresh'), h('span', { class: 'tb-label' }, 'Clear')),
+      this.ocrBtn = h('button', { class: 'icon-btn tool ocr-btn tb-sec', title: 'Image → Text  (O)\nDrag a box over anything: it becomes text with the math intact, ready for OneNote.', onclick: () => this.startImageToText() }, icon('ocr'), h('span', { class: 'tb-label always' }, 'Image → Text')),
+      this.trBtn = h('button', { class: 'icon-btn tool tr-btn tb-sec', onmouseenter: e => { e.currentTarget.title = `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)` }, title: `Translate → ${docTarget()}: this page, a selection, the whole article or book, or a ${docTarget()} PDF (same layout)`, onclick: e => translateMenu(this, e.currentTarget) }, icon('translate'), h('span', { class: 'tb-label always' }, 'Translate')),
+      this.clearBtn = h('button', { class: 'icon-btn tool clear-btn tb-sec', title: 'Clear selections — the selected text, boxes, lasso, picked pages and your grabs (highlights and notes stay). Undo right after.', onclick: () => this.clearSelections() }, icon('refresh'), h('span', { class: 'tb-label' }, 'Clear')),
       this.mathBtn,
       this.litBtn,
       h('span', { class: 'tb-divider' }),
       this.bmBtn,
-      iconBtn('type', 'Appearance: theme, font, size', e => this.showAppearance(e.currentTarget)),
+      this.typeBtn = iconBtn('type', 'Appearance: theme, font, size', e => this.showAppearance(e.currentTarget), 'type-tool tb-sec'),
       h('button', { class: 'icon-btn tool more-btn', title: 'More: read aloud, notes, highlights, view, help', onclick: e => this.moreMenu(e.currentTarget) }, icon('menu'), h('span', { class: 'tb-label' }, 'More')),
       h('span', { class: 'tb-divider' }),
       aiChip(),
-      h('button', { class: 'icon-btn tool chat-top-btn', title: 'Chat — ChatGPT-style chat about this book (to ask about a passage: select it → Chat about this)', onclick: () => openChatWindow({ book: this.book, text: '', gpt: true, source: `“${this.book?.title || 'this book'}”`, pageText: async () => (await this.viewer?.getPageText?.())?.text || '', gather: () => this.chatGather(), meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label }) }) }, icon('message'), h('span', { class: 'tb-label' }, 'Chat')),
+      h('button', { class: 'icon-btn tool chat-top-btn tb-sec', title: 'Chat — ChatGPT-style chat about this book (to ask about a passage: select it → Chat about this)', onclick: () => this.bookChat() }, icon('message'), h('span', { class: 'tb-label' }, 'Chat')),
       h('button', { class: 'icon-btn ai-btn', title: 'AI assistant', onclick: () => this.togglePanel('ai') }, icon('sparkles'), h('span', { class: 'hide-xs' }, 'AI')))
     this.#fitToolbar(top)
     this.viewerHost = h('div', { class: 'viewer-host' })
@@ -201,10 +207,11 @@ export class Reader {
     this.snipper.watch(document, null, this.viewerHost)
     this.panelBody = h('div', { class: 'panel-body' })
     this.panelTabs = h('nav', { class: 'panel-tabs' })
-    this.resizer = h('div', { class: 'panel-resizer', title: 'Drag to resize the panel · double-click to reset' })
-    this.panel = h('aside', { class: 'side-panel' }, this.resizer, h('div', { class: 'sheet-handle', onclick: () => this.closePanel() }), this.panelTabs, this.panelBody)
+    this.resizer = h('div', { class: 'panel-resizer' })
+    this.handle = h('div', { class: 'sheet-handle', role: 'separator', tabindex: 0, 'aria-orientation': 'horizontal', 'aria-label': 'Panel height', title: 'Drag: narrow · half · full height — tap for the next size' }, h('i'))
+    this.panel = h('aside', { class: 'side-panel' }, this.resizer, this.handle, this.panelTabs, this.panelBody)
     this.slider = h('input', { type: 'range', min: 0, max: 1, step: 0.0005, value: this.book.progress || 0, class: 'progress', oninput: debounce(e => this.viewer?.goToFraction(+e.target.value), 120) })
-    this.locLabel = h('button', { class: 'loc-label', title: 'Go to page / percent (G)', onclick: () => this.goToPrompt() }, '')
+    this.locLabel = h('button', { class: 'loc-label', title: 'Go to page / percent (G)', onclick: () => this.goToPrompt() }, this.locMain = h('span', { class: 'loc-main' }), this.locMore = h('span', { class: 'loc-more' }))
     this.bottomExtra = h('div', { class: 'bottom-extra' })
     this.themeBtn = h('button', { class: 'theme-quick', title: 'Page colour: White → Sepia (yellow) → Dark  (T)', onclick: () => { this.cycleTheme(); this.paintThemeBtn() } })
     this.paintThemeBtn()
@@ -216,11 +223,12 @@ export class Reader {
     top.addEventListener('pointerenter', show); top.addEventListener('pointerleave', hide)
     bottom.addEventListener('pointerenter', show); bottom.addEventListener('pointerleave', hide)
     this.el = h('div', { class: 'screen reader' }, top, edgeT, h('div', { class: 'reader-body' }, h('div', { class: 'reader-main' }, this.viewerWrap, this.tts.el, bottom, edgeB), this.panel))
+    this.el.classList.toggle('is-pdf', this.book.format === 'pdf')
     this.shell.mount(this.el, null)
     document.addEventListener('keydown', this.#onKey)
     this.unsub = onSettings(k => { if (['theme', 'backdrop', 'warmth', 'dim', 'brightness', 'contrast', 'paraSpacing', 'pageShadow', 'pdfDark', 'fontSize', 'lineHeight', 'fontFamily', 'justify', 'hyphenate', 'flow', 'animated', 'margin', 'maxWidth', 'columns', 'articleLayout', 'articleFontSize', 'articleFont'].includes(k)) this.applyAppearance() })
-    this.#renderTabs()
-    this.#wireResizer()
+    this.renderPanelTabs()
+    this.wireResizer()
   }
 
   #wireViewer() {
@@ -231,7 +239,9 @@ export class Reader {
       this.book.position = [info.section, info.label].filter(Boolean).join(' · ') + ` (${Math.round(info.fraction * 100)}% through the book)`
       this.tracker?.onMove(info.fraction)
       const left = this.tracker?.timeLeft(info.fraction)
-      this.locLabel.textContent = info.label + (left != null && left > 30 ? ` · ${fmtDuration(left)} left` : '') + ` · ${Math.round(info.fraction * 100)}%`
+      this.locMain.textContent = info.label
+      this.locMore.textContent = (left != null && left > 30 ? ` · ${fmtDuration(left)} left` : '') + ` · ${Math.round(info.fraction * 100)}%`
+      if (this.backPill && !this._backWins?.length && this.book.format === 'pdf' && Math.abs(this.viewer.currentPage - (this._backPage ?? this.viewer.currentPage)) > 3) { this.backPill.remove(); this.backPill = null; this.backTo = null } // you read on from here
       this.updateBookmarkState()
       if (info.fraction >= 0.97 && !this.book.cardOffered && this.book.format !== 'article') { this.book.cardOffered = true; db.patchBook(this.book.id, { cardOffered: true }); setTimeout(() => this.offerBookCard(), 1500) }
       this.translator.onMove()
@@ -266,7 +276,10 @@ export class Reader {
     const t = e.target
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) && t.ownerDocument === document) return
     if (document.querySelector('.modal-wrap')) return
+    if (t?.closest?.('.floatwin, .tm-sim, select, .panel-resizer, .sheet-handle')) return // keys typed there belong there, not to the book
     const k = e.key
+    if (e.altKey && k === 'ArrowLeft' && this.backPill) { e.preventDefault?.(); return this.goBack?.() }
+    if ((e.ctrlKey || e.metaKey) && (k === 'f' || k === 'F')) { e.preventDefault?.(); return this.openPanel('search') }
     if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && this.book.format !== 'pdf')) { e.preventDefault?.(); this.viewer?.next() }
     else if (k === 'ArrowLeft' || k === 'PageUp') { e.preventDefault?.(); this.viewer?.prev() }
     else if ((e.ctrlKey || e.metaKey) && (k === '=' || k === '+')) { e.preventDefault?.(); this.book.format === 'pdf' ? this.viewer.setZoom(this.viewer.zoom * 1.15) : this.bumpFont(1) }
@@ -288,7 +301,6 @@ export class Reader {
     else if (k === 'v' || k === 'V') this.toggleReadingView()
     else if (k === 'u' || k === 'U') this.underlineSelection?.()
     else if (k === 'Escape') { this.hideSelectionPopup(); this.hideLassoSheet(); if (this.lasso.active) this.toggleLasso(false); if (this.snipper?.active) this.toggleSnip(false) }
-    else if ((e.ctrlKey || e.metaKey) && k === 'f') { e.preventDefault?.(); this.openPanel('search') }
   }
 
   // ------------------------------------------------------------------ appearance
@@ -371,58 +383,37 @@ export class Reader {
       ] : h('p', { class: 'muted small' }, 'PDF: zoom with the buttons below, Ctrl + mouse wheel / Ctrl +/−, or pinch.'),
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => this.shell.toggleFullscreen() }, icon('maximize', 16), ' Full screen'),
         h('button', { class: 'btn', onclick: () => { pop.remove(); this.el.classList.toggle('immersive') } }, 'Focus mode')))
-    document.body.append(pop)
-    const r = anchorEl.getBoundingClientRect()
-    pop.style.top = r.bottom + 6 + 'px'
-    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, r.right - pop.offsetWidth)) + 'px'
-    setTimeout(() => document.addEventListener('pointerdown', function close(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close) } }), 0)
+    popMenu(pop, anchorEl, { align: 'right' })
   }
 
   // ------------------------------------------------------------------ panel
-  #renderTabs() {
-    const tabs = [['ai', 'sparkles', 'AI'], ['grab', 'crop', 'Topic'], ['translate', 'translate', 'Translate'], ['notes', 'note', 'Notes'], ['quotes', 'quote', 'Highlights'], ['bookmarks', 'bookmark', 'Bookmarks'], ['toc', 'toc', 'Contents'], ['search', 'search', 'Search']]
-    this.panelTabs.replaceChildren(...tabs.map(([k, ic, l]) => h('button', { class: 'tab' + (this.panelName === k ? ' on' : ''), onclick: () => this.openPanel(k) }, icon(ic, 16), h('span', {}, l))),
+  renderPanelTabs() {
+    const TABS = [['ai', 'sparkles', 'AI'], ['grab', 'crop', 'Topic'], ['translate', 'translate', 'Translate'], ['notes', 'note', 'Notes'], ['quotes', 'quote', 'Highlights'], ['bookmarks', 'bookmark', 'Bookmarks'], ['toc', 'toc', 'Contents'], ['search', 'search', 'Search']]
+    this.tabBtns = new Map(TABS.map(([k, ic, l]) => [k, h('button', { class: 'tab' + (this.panelName === k ? ' on' : ''), 'data-tab': k, title: l, 'aria-pressed': String(this.panelName === k), onclick: () => this.openPanel(k) }, icon(ic, 16), h('span', {}, l))]))
+    this.moreTabs = h('button', { class: 'tab tab-more', title: 'All panel tools, by name', 'aria-haspopup': 'menu', onclick: e => {
+      const pop = h('div', { class: 'popover menu-pop tab-menu', role: 'menu' }, h('div', { class: 'menu-head' }, 'Panel tools'),
+        TABS.filter(([k]) => this.tabBtns.get(k).hidden).map(([k, ic, l]) => h('button', { class: 'menu-item', onclick: () => { pop.remove(); this.openPanel(k) } }, icon(ic, 16), l)))
+      popMenu(pop, e.currentTarget, { align: 'right' })
+    } }, h('span', {}, 'Tools'), icon('chevD', 14))
+    this.panelTabs.replaceChildren(...this.tabBtns.values(), this.moreTabs,
       h('div', { class: 'spacer' }),
-      h('button', { class: 'icon-btn panel-size-btn', title: 'Panel size: Default → ⅓ → Half → ⅔ → Focus panel (or drag the panel edge)', onclick: () => this.cyclePanelSize() }, icon('columns', 16)),
-      iconBtn('x', 'Close panel', () => this.closePanel()))
+      h('button', { class: 'icon-btn panel-size-btn', title: 'Panel size', 'aria-label': 'Panel size', 'aria-haspopup': 'menu', onclick: e => this.panelSizeMenu(e.currentTarget) }, icon('columns', 16)),
+      iconBtn('x', 'Close panel', () => this.closePanel(), 'panel-x'))
+    this.fitTabs()
+    if (!this._tabsRO) { this._tabsRO = new ResizeObserver(() => this.fitTabs()); this._tabsRO.observe(this.panelTabs) }
   }
-
-  // ------------------------------------------------------------------ panel size (drag the edge, or cycle presets)
-  setPanelWidth(px, save = true) {
-    if (px == null) { this.el.classList.remove('panel-sized'); this.el.style.removeProperty('--panel-w'); if (save) localStorage.removeItem('marginalia.panelW') }
-    else {
-      const total = this.el.querySelector('.reader-body')?.getBoundingClientRect().width || innerWidth
-      px = Math.round(Math.max(300, Math.min(px, total - 220)))
-      this.el.style.setProperty('--panel-w', px + 'px'); this.el.classList.add('panel-sized')
-      if (save) localStorage.setItem('marginalia.panelW', String(px / total))
-    }
-    clearTimeout(this._rsz); this._rsz = setTimeout(() => dispatchEvent(new Event('resize')), 260)
-  }
-  cyclePanelSize() {
-    const P = [[null, 'Panel: default size'], [1 / 3, 'Panel: ⅓ of the window'], [1 / 2, 'Panel: half'], [2 / 3, 'Panel: ⅔ — big panel'], [0.85, 'Focus panel — book narrow']]
-    const total = this.el.querySelector('.reader-body')?.getBoundingClientRect().width || innerWidth
-    const cur = this.el.classList.contains('panel-sized') ? parseFloat(this.el.style.getPropertyValue('--panel-w')) / total : null
-    let i = cur == null ? 0 : P.findIndex(([f]) => f && Math.abs(f - cur) < 0.04)
-    const [f, label] = P[(i + 1) % P.length]
-    if (!this.el.classList.contains('panel-open')) this.openPanel(this.panelName || 'ai')
-    this.setPanelWidth(f == null ? null : f * total)
-    toast(label)
-  }
-  #wireResizer() {
-    const r = this.resizer
-    const savedF = parseFloat(localStorage.getItem('marginalia.panelW') || '')
-    if (savedF > 0 && innerWidth > 900) requestAnimationFrame(() => this.setPanelWidth(savedF * (this.el.querySelector('.reader-body')?.getBoundingClientRect().width || innerWidth), false))
-    r.addEventListener('dblclick', () => this.setPanelWidth(null))
-    r.addEventListener('pointerdown', e => {
-      if (e.button !== 0 || innerWidth <= 900) return
-      e.preventDefault()
-      r.setPointerCapture(e.pointerId)
-      this.el.classList.add('resizing')
-      const right = this.el.querySelector('.reader-body').getBoundingClientRect().right
-      const move = ev => this.setPanelWidth(right - ev.clientX)
-      const up = () => { r.removeEventListener('pointermove', move); r.removeEventListener('pointerup', up); this.el.classList.remove('resizing') }
-      r.addEventListener('pointermove', move); r.addEventListener('pointerup', up)
-    })
+  /** Named tabs as far as they fit — the open one and the main ones first; the rest stay one tap away under “Tools”. */
+  fitTabs() {
+    const nav = this.panelTabs, all = this.tabBtns
+    if (!nav?.isConnected || !all || nav.clientWidth < 60) return
+    const w = nav.clientWidth
+    if (this._fitW === w && this._fitN === this.panelName && nav.firstChild === this._fitEl) return
+    this._fitW = w; this._fitN = this.panelName; this._fitEl = nav.firstChild
+    const order = [this.panelName, 'ai', 'grab', 'search', 'notes', 'translate', 'quotes', 'toc', 'bookmarks'].filter((k, i, a) => k && a.indexOf(k) === i)
+    for (const b of all.values()) b.hidden = false
+    this.moreTabs.hidden = true
+    const over = () => nav.scrollWidth > nav.clientWidth + 1
+    for (let i = order.length - 1; i > 0 && over(); i--) { all.get(order[i]).hidden = true; this.moreTabs.hidden = false }
   }
 
   // ------------------------------------------------------------------ reading window + floating notes
@@ -441,7 +432,7 @@ export class Reader {
   async floatNote(noteOrId = null, ctx = {}) {
     let note = typeof noteOrId === 'string' ? (await db.allNotes()).find(n => n.id === noteOrId) : noteOrId
     note ??= { id: Math.random().toString(36).slice(2) + Date.now().toString(36), bookId: this.book.id, bookTitle: this.book.title, title: '', body: ctx.body || '', excerpt: ctx.excerpt || '', image: ctx.image || null,
-      anchor: ctx.anchor || this.viewer?.currentAnchor(), label: ctx.label || this.locationLabel(), chapter: this.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now() }
+      anchor: ctx.anchor || this.viewer?.currentAnchor(), label: ctx.label || this.labelFor(ctx.anchor), chapter: this.lastInfo?.section || '', createdAt: Date.now(), updatedAt: Date.now() }
     this.floatNotes ??= new Map()
     const existing = this.floatNotes.get(note.id)
     if (existing?.isOpen()) { existing.focus(); return existing }
@@ -462,14 +453,18 @@ export class Reader {
     setTimeout(() => ed.focus(), 60)
     return fw
   }
+  bookChat() { return openChatWindow({ book: this.book, text: '', gpt: true, source: `“${this.book?.title || 'this book'}”`, pageText: async () => (await this.viewer?.getPageText?.())?.text || '', gather: () => this.chatGather(), meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label }) }) }
   togglePanel(name) { if (this.panelName === name && this.el.classList.contains('panel-open')) this.closePanel(); else this.openPanel(name) }
   openPanel(name, { keep } = {}) {
     const same = this.panelName === name
+    const from = document.activeElement
+    if (from && from !== document.body && !this.panel.contains(from)) this.panelOpener = from
     this.panelName = name
     this.el.classList.add('panel-open')
     this.el.classList.toggle('grab-open', name === 'grab')
     queueMicrotask(() => this.renderTray())
-    this.#renderTabs()
+    this.applyPanel()
+    this.renderPanelTabs()
     const body = { ai: this.ai.el, grab: this.grab.el, translate: this.translator.el, bookmarks: this.bookmarks.el, notes: this.notes.el, quotes: this.quotes.el, toc: this.tocEl ??= h('div', { class: 'toc-panel' }), search: this.searchEl ??= this.#buildSearch() }[name]
     if (this.panelBody.firstChild !== body) this.panelBody.replaceChildren(body)
     if (name === 'notes' && !keep && !(same && body.querySelector('.note-editor'))) this.notes.render()
@@ -478,12 +473,20 @@ export class Reader {
     if (name === 'translate') this.translator.translate()
     if (name === 'search') setTimeout(() => this.searchInput?.focus(), 50)
   }
-  closePanel() { this.el.classList.remove('panel-open'); this.renderTray() }
+  closePanel() {
+    const inside = this.panel.contains(document.activeElement)
+    this.el.classList.remove('panel-open'); this.renderTray()
+    if (inside || document.activeElement === document.body) { // the focus goes back to what opened the panel, else to the book
+      const o = this.panelOpener?.isConnected && this.panelOpener.offsetParent ? this.panelOpener : this.viewerWrap
+      if (o === this.viewerWrap) o.tabIndex = -1
+      o.focus?.({ preventScroll: true })
+    }
+  }
 
   renderTOC() {
     this.tocEl ??= h('div', { class: 'toc-panel' })
     const build = (items, depth = 0) => items.map(it => [
-      h('button', { class: 'toc-item', style: { paddingLeft: 12 + depth * 16 + 'px' }, onclick: () => { this.viewer.goTo(it.target); if (innerWidth < 900) this.closePanel() } }, it.label || '—'),
+      h('button', { class: 'toc-item', style: { paddingLeft: 12 + depth * 16 + 'px' }, onclick: () => this.jump(() => this.viewer.goTo(it.target)) }, it.label || '—'),
       it.subitems ? build(it.subitems, depth + 1) : null])
     const toc = this.viewer?.toc || []
     this.tocEl.replaceChildren(...(toc.length ? build(toc).flat(Infinity).filter(Boolean) : [h('div', { class: 'empty' }, 'This book has no table of contents.')]))
@@ -498,16 +501,17 @@ export class Reader {
       const q = this.searchInput.value.trim()
       ctrl?.abort(); ctrl = new AbortController()
       results.replaceChildren()
-      if (q.length < 2) { this.viewer.clearSearch(); status.textContent = ''; return }
+      const room = on => { if (this.searchHasHits !== on) { this.searchHasHits = on; if (this.panelName === 'search') this.applyPanel() } } // a third while empty, half with results
+      if (q.length < 2) { this.viewer.clearSearch(); status.textContent = ''; room(false); return }
       let n = 0
       status.textContent = 'Searching…'
       const sig = ctrl.signal
       await this.viewer.search(q, r => {
         if (sig.aborted) return
         if (r.progress != null) { status.textContent = r.done ? `${n} result${n === 1 ? '' : 's'}` : `Searching… ${Math.round(r.progress * 100)}% · ${n} found`; return }
-        n++
+        n++; if (n === 1) room(true)
         const ex = r.match ? [r.pre, h('mark', {}, r.match), r.post] : highlightIn(r.excerpt, q)
-        results.append(h('button', { class: 'search-hit-item', onclick: () => { this.viewer.goTo(r.target); if (innerWidth < 900) this.closePanel() } }, h('div', { class: 'muted small' }, r.label), h('div', {}, ex)))
+        results.append(h('button', { class: 'search-hit-item', onclick: () => this.jump(() => this.viewer.goTo(r.target)) }, h('div', { class: 'muted small' }, r.label), h('div', {}, ex)))
       }, sig)
     }
     this.searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') go() })
@@ -524,6 +528,7 @@ export class Reader {
     const pop = h('div', { class: 'popover menu-pop more-menu rich', role: 'menu' },
       h('div', { class: 'menu-group lang-row' }, h('div', { class: 'menu-head' }, 'App language'), langSwitch(h, 'wide')),
       h('div', { class: 'mm-cols' },
+      this.hiddenTools().length ? group('Tools', this.hiddenTools().map(([ic, l, hint, fn]) => item(ic, l, hint, '', fn))) : null,
       group('Reading tools',
         item('headphones', this.tts.el.hidden ? 'Read this text aloud' : 'Stop reading aloud', 'Listen to the book from this page', 'R', () => this.tts.el.hidden ? this.tts.open() : this.tts.close()),
         item('eye', this.readingView ? 'Reading view: on' : 'Reading view', 'Book typography and a calm page; bars fade while you read', 'V', () => this.toggleReadingView()),
@@ -569,13 +574,22 @@ export class Reader {
         item('help', 'Quick guide', 'What every tool does', '', () => this.openGuide()),
         item('command', 'Command palette', 'Type any action', 'Ctrl K', () => this.shell.palette()),
         item('list', 'Keyboard shortcuts', '', '?', () => import('./palette.js').then(m => m.shortcutsHelp(modal))))))
-    document.body.append(pop)
-    placePopover(pop, anchor, { align: 'right' })
-    setTimeout(() => document.addEventListener('pointerdown', function close(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close) } }), 0)
-    // Esc closes it and gives focus back to the More button
-    const esc = e => { if (e.key === 'Escape' && pop.isConnected) { e.stopPropagation(); pop.remove(); anchor.focus?.(); document.removeEventListener('keydown', esc, true) } }
-    document.addEventListener('keydown', esc, true)
-    pop.querySelector('.menu-item')?.focus()
+    popMenu(pop, anchor, { align: 'right' }) // Esc closes it and gives the focus back to the More button (layers.js)
+    pop.querySelector('.menu-item')?.focus({ preventScroll: true })
+  }
+
+  /** Toolbar tools that have no room on this screen: the More menu lists them with their names. */
+  hiddenTools() {
+    const off = sel => { const b = this.el.querySelector('.reader-top ' + sel); return b && !b.offsetParent }
+    const at = () => this.el.querySelector('.more-btn')
+    return [['.chat-top-btn', 'message', 'Chat about this book', 'Ask in a chat window, ChatGPT style', () => this.bookChat()],
+      ['.search-tool', 'search', 'Search in book', 'Words or phrases, with page numbers', () => this.openPanel('search')],
+      ['.ocr-btn', 'ocr', 'Image → Text', 'Drag a box: text with the maths intact', () => this.startImageToText()],
+      ['.tr-btn', 'globe', 'Translate…', 'This page, a selection, the whole book', () => translateMenu(this, at())],
+      ['.clear-btn', 'refresh', 'Clear selections', 'Selected text, boxes, picked pages and grabs — highlights stay', () => this.clearSelections()],
+      ['.type-tool', 'type', 'Appearance…', 'Theme, font, brightness', () => this.showAppearance(at())],
+      ['.ai-chip', 'key', 'AI model and key…', '', () => openKeyModal()],
+    ].filter(([sel]) => off(sel)).map(x => x.slice(1))
   }
 
   /** The Select menu: choose WHAT the AI works on. */
@@ -600,11 +614,7 @@ export class Reader {
       h('div', { class: 'menu-shape' }, h('span', {}, 'Part-of-page shape'),
         h('div', { class: 'seg' }, [['box', 'Box'], ['free', 'Free-hand']].map(([k, l]) => h('button', { class: 'seg-btn' + ((settings.snipShape || 'box') === k ? ' on' : ''), onclick: e => { settings.snipShape = k; e.currentTarget.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.toggle('on', b === e.currentTarget)) } }, l)))),
       h('div', { class: 'menu-foot' }, 'Then: press an AI button, or ask a question about it.'))
-    document.body.append(pop)
-    const r = anchor.getBoundingClientRect()
-    pop.style.top = r.bottom + 6 + 'px'
-    pop.style.left = Math.max(8, Math.min(innerWidth - pop.offsetWidth - 8, r.left)) + 'px'
-    setTimeout(() => document.addEventListener('pointerdown', function close(e) { if (!pop.contains(e.target)) { pop.remove(); document.removeEventListener('pointerdown', close) } }), 0)
+    popMenu(pop, anchor)
   }
 
   /** One-screen guide: what each tool is for and how to start it. */
@@ -653,8 +663,8 @@ export class Reader {
   async textSoFar(status) {
     const v = this.viewer
     if (this.book.format === 'pdf') {
-      const cur = v.currentPage || 1
-      return { title: `Pages 1–${cur}`, text: await v.pagesText(Array.from({ length: cur }, (_, i) => i + 1), status), key: `p${cur}` }
+      const cur = v.currentPage + 1 // currentPage is the index; 8.14: page 1 was left out before
+      return { title: `PDF 1–${cur}`, text: await v.pagesText(Array.from({ length: cur }, (_, i) => i), status), key: `q${cur}` }
     }
     const parts = v.listParts()
     const idx = parts.sections.filter(s => s.index <= parts.current).map(s => s.index)
@@ -712,22 +722,22 @@ export class Reader {
     // [icon, label, run, group] — groups give the long menu its sections (Save · Work with source)
     return [
       ['quote', 'Highlight + note', async () => { const q = await saveQuote(this, { text, anchor, color: 'yellow', quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); openHighlightMenu(this, q, { fresh: true, full: true, focusNote: true }) }, 'save'],
-      ['note', 'Add note', () => { this.notes.edit(null, { excerpt: text, anchor, label: this.locationLabel() }); this.hideSelectionPopup() }, 'save'],
+      ['note', 'Add note', () => { this.notes.edit(null, { excerpt: text, anchor, label: this.labelFor(anchor) }); this.hideSelectionPopup() }, 'save'],
       ['plus', 'Add to topic', async () => {
         const image = this.viewer.cropAnchor ? await this.viewer.cropAnchor(anchor).catch(() => null) : null
-        this.grab.load({ text, image, anchor, label: `${this.book.title} · ${this.locationLabel()}`, source: 'selection' }); this.hideSelectionPopup()
+        this.grab.load({ text, image, anchor, label: `${this.book.title} · ${this.labelFor(anchor)}`, source: 'selection' }); this.hideSelectionPopup()
         toast(`Added to topic — ${this.grab.items.length} item${this.grab.items.length === 1 ? '' : 's'}`)
       }, 'save'],
       ['copy', 'Copy', () => { this.hideSelectionPopup(); copyText(text, 'Copied') }, 'source'],
       ['quote', 'Copy with citation', () => { this.hideSelectionPopup(); this.citeSelection(text, anchor) }, 'source'],
       ['sparkles', 'Use in the AI panel', () => { this.ai.setContext({ kind: 'selection', text, anchor, context: sel.context || '' }); this.openPanel('ai'); this.hideSelectionPopup() }, 'source'],
-      ['bulb', 'Start a tutor session', () => { this.hideSelectionPopup(); openChatWindow({ book: this.book, text, context: sel.context || '', source: `“${this.book.title}” · ${this.locationLabel()}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: text, anchor }), tutor: { level: localStorage.getItem('marginalia.tutorLevel') || 'intermediate' } }) }, 'source'],
+      ['bulb', 'Start a tutor session', () => { this.hideSelectionPopup(); openChatWindow({ book: this.book, text, context: sel.context || '', source: `“${this.book.title}” · ${this.labelFor(anchor)}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: text, anchor }), tutor: { level: localStorage.getItem('marginalia.tutorLevel') || 'intermediate' } }) }, 'source'],
       mathy ? ['function', 'Open in Formula Lab', () => { this.hideSelectionPopup(); this.openFormulaLab(text) }, 'source'] : null,
     ].filter(Boolean)
   }
   askWindow(sel, action = null, gpt = false) {
     this.hideSelectionPopup()
-    return openChatWindow({ book: this.book, text: sel.text, context: sel.context || '', source: `“${this.book.title}” · ${this.locationLabel()}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: sel.text, anchor: sel.anchor }), action, gpt })
+    return openChatWindow({ book: this.book, text: sel.text, context: sel.context || '', source: `“${this.book.title}” · ${this.labelFor(sel.anchor)}`, meta: () => this.aiMeta(), onNote: (md, label) => this.floatNote(null, { body: md, label, excerpt: sel.text, anchor: sel.anchor }), anchor: sel.anchor, onSource: a => this.goToAnchor(a), action, gpt })
   }
 
   // ------------------------------------------------------------------ 8.0 study & research tools
@@ -751,7 +761,7 @@ export class Reader {
     const { citeData, inText, formatRef } = await import('./cite.js')
     const { copyForOffice } = await import('./clip.js')
     const d = citeData(await db.book(this.book.id))
-    const page = anchor?.page != null ? anchor.page + 1 : null
+    const page = anchor?.page != null ? (this.viewer?.labelOf?.(anchor.page) || anchor.page + 1) : null // a citation needs the number printed in the book
     const st = localStorage.getItem('marginalia.citeStyle') || 'apa'
     copyForOffice(`“${String(text).trim()}” ${inText(d, page, st === 'bibtex' ? 'apa' : st)}\n\n${formatRef(d, st === 'bibtex' ? 'apa' : st)}`)
     if (!d.year) toast('Tip: add the year & publisher once — Menu → Cite this book', 4000)
@@ -809,24 +819,15 @@ export class Reader {
     this.bmBtn?.classList.toggle('active', on)
     if (this.ribbon) this.ribbon.hidden = !on
   }
-  async goToPrompt() {
-    const isPDF = this.book.format === 'pdf'
-    const v = await prompt(isPDF ? `Go to page (1–${this.viewer.pageCount})` : 'Go to percent (0–100) or page number', { placeholder: isPDF ? 'e.g. 42' : 'e.g. 50%', ok: 'Go' })
-    if (!v) return
-    const n = parseFloat(v)
-    if (isNaN(n)) return
-    if (isPDF) this.viewer.goToPage(n)
-    else if (/%/.test(v) || !this.viewer.book?.pageList?.length) this.viewer.goToFraction(Math.max(0, Math.min(1, n / 100)))
-    else this.viewer.goToPage(n)
-  }
   async saveWord(word, definition, context, anchor) {
     try { return await saveWord({ word, definition, context, book: this.book, anchor }) } catch (e) { console.warn(e) }
   }
   commands(q = '') {
     const c = []
     const ai = (a, scope, label) => ({ label, group: 'AI', icon: ACTIONS[a]?.icon, run: () => { this.ai.scope = scope; this.ai.run(a, { scope }) } })
-    if (/^\d+%?$/.test(q)) c.push({ always: true, label: this.book.format === 'pdf' && !q.endsWith('%') ? `Go to page ${q}` : `Go to ${parseInt(q)}%`, icon: 'chevR',
-      run: () => this.book.format === 'pdf' && !q.endsWith('%') ? this.viewer.goToPage(+q) : this.viewer.goToFraction(parseInt(q) / 100) })
+    if (/^\d+%?$/.test(q)) c.push({ always: true, label: this.book.format === 'pdf' && !q.endsWith('%') ? `Go to PDF page ${q}` : `Go to ${parseInt(q)}%`, icon: 'chevR',
+      run: () => this.jump(() => this.book.format === 'pdf' && !q.endsWith('%') ? this.viewer.goToPage(+q) : this.viewer.goToFraction(parseInt(q) / 100)) })
+    if (q.length <= 8 && this.viewer?.hasLabels) for (const i of this.viewer.pagesWithLabel(q).slice(0, 4)) c.push({ always: true, label: `Go to ${this.viewer.pageName(i)}`, icon: 'chevR', run: () => this.jump(() => this.viewer.goTo({ page: i })) })
     if (q.startsWith('?') && q.length > 2) c.push({ always: true, label: `Ask AI: ${q.slice(1).trim()}`, icon: 'sparkles', run: () => { this.openPanel('ai'); this.ai.ask(q.slice(1).trim()) } })
     else if (q.length > 2 && !/^\d/.test(q)) c.push({ fallback: true, label: `Search in book: “${q}”`, icon: 'search', run: () => { this.openPanel('search'); this.searchInput.value = q; this.searchInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) } })
     // 8.4: one result per action, run on the current source; type a scope word to pick another one directly
@@ -881,12 +882,11 @@ export class Reader {
       { label: 'Mark book as finished', icon: 'check', run: async () => { await db.patchBook(this.book.id, { status: 'finished' }); toast('Marked as finished') } },
       { label: 'Back to library', icon: 'back', run: () => this.shell.showLibrary() })
     for (const t of (this.viewer?.toc || []).flatMap(function f(x) { return [x, ...(x.subitems || []).flatMap(f)] }).slice(0, 200))
-      c.push({ label: t.label, group: 'Chapter', icon: 'toc', run: () => this.viewer.goTo(t.target) })
+      c.push({ label: t.label, group: 'Chapter', icon: 'toc', run: () => this.jump(() => this.viewer.goTo(t.target)) })
     return c.filter(Boolean)
   }
 
   // ------------------------------------------------------------------ navigation helpers
-  goToAnchor(a) { this.viewer?.goToAnchor(a) }
   /** 8.9.2 OneNote: Ask my notes, with this book's passages too. */
   askNotesAndBook() {
     const input = h('input', { class: 'input', placeholder: 'Ask your notes and this book…' })
@@ -1020,7 +1020,7 @@ export class Reader {
         h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, 'Save'),
           h('div', { class: 'color-dots' }, QUOTE_COLORS.map(c => h('button', { class: `swatch sw-${c}`, title: `Highlight & save as quote (${c})`, onclick: async () => { const q = await saveQuote(this, { text, anchor, color: c, quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); openHighlightMenu(this, q, { fresh: true }) } }))),
           h('button', { class: 'pill', title: 'Underline (U) — later: Highlights → Explain one by one', onclick: async () => { const q = await saveQuote(this, { text, anchor, style: 'underline', color: 'blue', quiet: true }); this.viewer.clearSelection(); this.hideSelectionPopup(); openHighlightMenu(this, q, { fresh: true }) } }, h('u', {}, 'U'), 'Underline'),
-          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: text, anchor, label: this.locationLabel() }); this.hideSelectionPopup() } }, icon('note', 15), 'Note'),
+          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: text, anchor, label: this.labelFor(anchor) }); this.hideSelectionPopup() } }, icon('note', 15), 'Note'),
           h('button', { class: 'pill', title: 'Copy text', onclick: () => { copyText(text, 'Text copied'); this.hideSelectionPopup() } }, icon('copy', 15), 'Copy')),
         h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, 'AI'),
           h('button', { class: 'pill primary', onclick: () => toPanel('explain') }, icon('sparkles', 15), 'Explain'),
@@ -1032,7 +1032,7 @@ export class Reader {
           h('button', { class: 'pill', title: 'Ask in a window — keep the conversation going (or right-click the selection)', onclick: () => this.askWindow(sel) }, icon('message', 15), 'Ask…'),
           h('button', { class: 'pill', title: 'Add this text to your topic (with your other grabs)', onclick: async () => {
             const image = this.viewer.cropAnchor ? await this.viewer.cropAnchor(anchor).catch(() => null) : null
-            this.grab.load({ text, image, anchor, label: `${this.book.title} · ${this.locationLabel()}`, source: 'selection' }); this.viewer.clearSelection(); this.hideSelectionPopup()
+            this.grab.load({ text, image, anchor, label: `${this.book.title} · ${this.labelFor(anchor)}`, source: 'selection' }); this.viewer.clearSelection(); this.hideSelectionPopup()
             toast(`Added to topic — ${this.grab.items.length} grab${this.grab.items.length === 1 ? '' : 's'}`)
           } }, icon('plus', 15), 'Add to topic')),
         this.book.mathMode ? h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, 'Math'),
@@ -1046,6 +1046,7 @@ export class Reader {
             h('button', { class: 'pill', onclick: () => toPanel(a) }, l))) : null),
       h('div', { class: 'pop-lang' }, h('span', { class: 'muted small' }, 'Translate'), langSel),
       result)
+    layer(pop, () => { this.hideSelectionPopup(); this.viewer?.clearSelection?.() })
     this.el.append(pop)
     this.#place(pop, rect)
     this.selPop = pop
@@ -1098,10 +1099,10 @@ export class Reader {
     try { cap = await this.viewer.captureRegion(bb, pts) } catch (e) { console.error(e); return toast('Could not capture that area') }
     this.viewer?.clearSelection?.()
     if (!cap?.image && !cap?.text) return toast('Nothing captured there — try a bigger area')
-    cap = { ...cap, label: `${this.book.title} · ${this.locationLabel()}`, source: 'book' }
+    cap = { ...cap, label: `${this.book.title} · ${this.labelFor(cap.anchor)}`, source: 'book' }
     if (this.quickOCR) { this.quickOCR = false; this.ocrBtn.classList.remove('active'); return this.#imageToText(cap, bb) }
     // 8.8.6: desktop — straight into the side panel (Topic) instead of a menu in the middle of the page
-    if (settings.grabOpens !== 'popup' && innerWidth >= 900) {
+    if (settings.grabOpens !== 'popup' && (innerWidth >= 900 || this.panelLayout === 'side')) {
       this.grab.load(cap); this.openPanel('grab')
       const n = this.grab.items.length
       toast(n > 1 ? `Added — your topic has ${n} grabs` : 'Grabbed — pick a tool on the right', 2200)
@@ -1130,6 +1131,7 @@ export class Reader {
         h('button', { class: 'icon-btn', title: 'Close', onclick: () => { ctrl.abort(); this.hideLassoSheet() } }, icon('x', 16))),
       body, foot)
     const ctrl = new AbortController()
+    layer(sheet, () => { this.hideLassoSheet(); this.lasso.clear() })
     this.el.append(sheet)
     this.#place(sheet, bb)
     this.lassoSheet = sheet
@@ -1175,11 +1177,12 @@ export class Reader {
             h('button', { class: 'pill', title: 'All tools, Combine, language', onclick: () => { this.hideLassoSheet(); this.openPanel('grab') } }, icon('crop', 15), 'Open Topic panel'))),
         h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, 'Save'),
           cap.text ? h('button', { class: 'pill', onclick: async () => { await saveQuote(this, { text: cap.text, anchor: cap.anchor, image: cap.image }); this.hideLassoSheet() } }, icon('quote', 15), 'Quote') : null,
-          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: cap.text, image: cap.image, anchor: cap.anchor, label: this.locationLabel() }); this.hideLassoSheet() } }, icon('note', 15), 'Note'),
+          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: cap.text, image: cap.image, anchor: cap.anchor, label: this.labelFor(cap.anchor) }); this.hideLassoSheet() } }, icon('note', 15), 'Note'),
           cap.text ? h('button', { class: 'pill', onclick: () => { copyText(cap.text, 'Text copied'); this.hideLassoSheet() } }, icon('copy', 15), 'Copy text') : null,
           cap.image ? h('button', { class: 'pill', onclick: async () => { const { copyImageData } = await import('./clip.js'); copyImageData(cap.image); this.hideLassoSheet() } }, icon('image', 15), 'Copy image') : null,
           h('button', { class: 'pill', title: 'Take this grab back out of the topic', onclick: () => { const last = this.grab.items[this.grab.items.length - 1]; if (last) this.grab.remove(last.id); this.hideLassoSheet() } }, icon('x', 15), 'Undo grab'))),
       h('button', { class: 'icon-btn pop-close', title: 'Close', onclick: () => this.hideLassoSheet() }, icon('x', 16)))
+    layer(sheet, () => { this.hideLassoSheet(); this.lasso.clear() })
     this.el.append(sheet)
     this.#place(sheet, bb)
     this.lassoSheet = sheet
@@ -1276,7 +1279,7 @@ export class Reader {
             await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
             let cap = res
             try { const c = await this.viewer.captureRegion(bb); if (c?.image || c?.text) cap = c } catch {}
-            this.openGrab({ ...cap, label: `${this.book.title} · ${this.locationLabel()}`, source: 'book' })
+            this.openGrab({ ...cap, label: `${this.book.title} · ${this.labelFor(cap.anchor)}`, source: 'book' })
           } }, icon('crop', 15), 'Grab tools'),
           h('button', { class: 'pill', onclick: run('explain') }, icon('sparkles', 15), 'Explain'),
           h('button', { class: 'pill', onclick: run('summarize') }, 'Summarize'),
@@ -1285,7 +1288,7 @@ export class Reader {
         h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, 'Save'),
           res.text ? h('button', { class: 'pill', onclick: async () => { await saveQuote(this, { text: res.text, anchor: res.anchor, image: res.image }); this.hideLassoSheet() } }, icon('quote', 15), 'Quote') : null,
           res.text ? h('button', { class: 'pill', onclick: async () => { await saveQuote(this, { text: res.text, anchor: res.anchor, image: res.image, style: 'underline', color: 'blue' }); this.hideLassoSheet(); this.lasso.clear() } }, h('u', {}, 'U'), 'Underline') : null,
-          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: res.text, image: res.image, anchor: res.anchor, label: this.locationLabel() }); this.hideLassoSheet() } }, icon('note', 15), 'Note'),
+          h('button', { class: 'pill', onclick: () => { this.notes.edit(null, { excerpt: res.text, image: res.image, anchor: res.anchor, label: this.labelFor(res.anchor) }); this.hideLassoSheet() } }, icon('note', 15), 'Note'),
           res.text ? h('button', { class: 'pill', onclick: () => { copyText(res.text, 'Text copied') } }, icon('copy', 15), 'Copy') : null),
         this.book.litMode ? h('div', { class: 'sp-row' }, h('span', { class: 'sp-label' }, this.book.litKind === 'philosophy' ? 'Philosophy' : 'Literary'),
           ...(this.book.litKind === 'philosophy'
@@ -1305,6 +1308,7 @@ export class Reader {
             !this.book.mathMode ? h('button', { class: 'pill', onclick: run('latex') }, icon('sigma', 15), '→ LaTeX') : null,
             words && words <= 6 ? h('button', { class: 'pill', onclick: () => { this.hideLassoSheet(); this.ai.run('define', { scope: 'lasso' }) } }, 'Define') : null))),
       h('button', { class: 'icon-btn pop-close', title: 'Close', onclick: () => { this.hideLassoSheet(); this.lasso.clear() } }, icon('x', 16)))
+    layer(sheet, () => { this.hideLassoSheet(); this.lasso.clear() })
     this.el.append(sheet)
     this.#place(sheet, bb)
     this.lassoSheet = sheet
@@ -1326,3 +1330,5 @@ function contextSentence(word, sel) {
   const m = /[.!?]/.exec(t.slice(i + word.length))
   return t.slice(s, m ? i + word.length + m.index + 1 : undefined).trim().slice(0, 500)
 }
+
+Object.defineProperties(Reader.prototype, Object.getOwnPropertyDescriptors(readerParts))
