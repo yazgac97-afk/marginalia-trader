@@ -114,6 +114,27 @@ test('A1.8 search → AI → half → close → simulator → close keeps docume
   expect(bad).toEqual([])
 })
 
+test('A1.10 a quick hand: Search right after selecting keeps the mark; a click on the page still removes it', async ({ page }) => {
+  await openBookAt(page, 9)
+  await page.waitForSelector('.pdf-page[data-i="8"] .textLayer span')
+  // press, drag and focus change all within the time a fast user (or a fast computer) needs
+  const span = page.locator('.textLayer span', { hasText: FORMULA }).first(), b = await span.boundingBox()
+  await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width + 2, b.y + b.height / 2, { steps: 2 }); await page.mouse.up()
+  await page.waitForFunction(() => window.marginalia.reader.lastSel?.text)
+  await page.evaluate(() => { document.querySelector('button[title^="Search in book"]').click() })
+  await page.waitForFunction(() => document.activeElement?.type === 'search'); await page.waitForTimeout(500); await settle(page)
+  expect(await selectionVisible(page)).toEqual({ ok: true, why: '' })
+  // clicking the empty part of the page lets go of it, also right after selecting
+  const p = await page.locator('.pdf-page[data-i="8"]').boundingBox()
+  await page.mouse.click(p.x + p.width / 2, p.y + Math.min(p.height, 600) * .8); await page.waitForTimeout(500)
+  expect(await page.locator('.sel-keep').count()).toBe(0)
+  const c = await span.boundingBox()
+  await page.mouse.move(c.x + 1, c.y + c.height / 2); await page.mouse.down(); await page.mouse.move(c.x + c.width + 2, c.y + c.height / 2, { steps: 2 }); await page.mouse.up()
+  await page.waitForFunction(() => !getSelection().isCollapsed); await page.waitForTimeout(300)
+  await page.mouse.click(p.x + p.width / 2, p.y + Math.min(p.height, 600) * .8); await page.waitForTimeout(500)
+  expect(await page.locator('.sel-keep').count()).toBe(0)
+})
+
 test('A1.9 closing the panel gives the focus back and does not move the page', async ({ page }) => {
   await openBookAt(page, 9)
   const top = () => page.evaluate(() => document.querySelector('.pdf-scroll').scrollTop / document.querySelector('.pdf-page').offsetHeight)

@@ -244,7 +244,7 @@ export class PDFViewer extends Emitter {
   // ---------- 8.14: the selected passage stays marked ----------
   // Typing in a panel, a resize or a redraw drops the browser's own selection. The passage you picked keeps a mark until
   // you select something else, tap the page, press Esc or Clear. (Nothing is saved: it is not a highlight.)
-  #keep = null; #keepOn = false
+  #keep = null; #keepOn = false; #keepAt = 0
   get keptSelection() { return this.#keep }
   #reviveSel() { const sel = document.getSelection(); if (this.#keep && sel && !sel.isCollapsed && this.#root.contains(sel.anchorNode)) this.#showKeep(true) }
   #showKeep(on) { this.#keepOn = on; for (const i of this.#rendered.keys()) this.#drawKeep(i); if (!on) this.#pagesEl.querySelectorAll('.sel-keep').forEach(e => e.remove()) }
@@ -470,7 +470,10 @@ export class PDFViewer extends Emitter {
     this._selT = setTimeout(() => {
       const sel = document.getSelection()
       if (!sel || sel.isCollapsed || !this.#root.contains(sel.anchorNode)) {
-        if (this.#keep && !this.#keepOn && Date.now() - this.#tapAt > 700) this.#showKeep(true) // lost by itself (focus moved, redraw), not by you
+        // Lost by itself (focus moved, redraw)? Then the mark takes over. Only a tap on the page AFTER selecting lets go of it:
+        // the press that made the selection must not count, or opening Search quickly would lose the passage.
+        const letGo = this.#dragging || (this.#tapAt > this.#keepAt && Date.now() - this.#tapAt <= 700)
+        if (this.#keep && !this.#keepOn && !letGo) this.#showKeep(true)
         this.emit('selection', null); return
       }
       const text = sel.toString().replace(/\s+/g, ' ').trim()
@@ -491,7 +494,7 @@ export class PDFViewer extends Emitter {
       const at = pt.indexOf(text.slice(0, 40))
       const context = at >= 0 ? pt.slice(Math.max(0, at - 300), at + text.length + 300) : ''
       const anchor = this.#anchor({ page: page ?? this.#current, rects: mergeRects(rects) })
-      if (rects.length) { this.#keep = anchor; this.#showKeep(false) }
+      if (rects.length) { this.#keep = anchor; this.#keepAt = Date.now(); this.#showKeep(false) }
       this.emit('selection', { text, anchor, rect: bounds, context })
     }, 220)
   }
