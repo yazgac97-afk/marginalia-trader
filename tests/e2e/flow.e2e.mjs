@@ -47,7 +47,10 @@ test('FLOW.4 the English and Turkish interface show no leftover English in the n
   await page.locator('.zoom-label').click(); await settle(page); await page.keyboard.press('Escape')
   await page.locator('.loc-label').click(); await page.locator('.goto-kind [data-kind="book"]').click(); await page.locator('.goto-box input').fill('999'); await page.locator('.goto-box input').fill('4'); await page.locator('.goto-kind [data-kind="pdf"]').click(); await page.locator('.goto-box input').fill('999'); await page.keyboard.press('Escape')
   await page.locator('.title-stack').click(); await settle(page); await page.keyboard.press('Escape'); await page.locator('.more-btn').click(); await settle(page); await page.keyboard.press('Escape')
-  for (const k of ['ai', 'grab', 'search', 'quotes', 'toc']) { await openPanel(page, k) }
+  // the hint inside every question box, too: with a Turkish text in the dictionary it must not stay English
+  const { default: TR0 } = await import('../../src/i18n-tr.js'), hints = []
+  for (const k of ['ai', 'grab', 'search', 'quotes', 'toc']) { await openPanel(page, k); hints.push(...await page.evaluate(() => [...document.querySelectorAll('textarea[placeholder], input[placeholder]')].map(e => e.placeholder))) }
+  expect(hints.length).toBeGreaterThan(2); expect(hints.filter(x => TR0[x] && TR0[x] !== x)).toEqual([])
   await page.locator('.panel-size-btn').click(); await settle(page); await page.keyboard.press('Escape'); if (await page.locator('.tab-more').isVisible()) { await page.locator('.tab-more').click(); await settle(page); await page.keyboard.press('Escape') }
   await r(() => window.marginalia.reader.setPanelSize('half')); await page.waitForTimeout(500); await r(() => window.marginalia.reader.closePanel())
   await selectFormula(page, { touch: true }); await settle(page); await page.locator('.sp-more').click(); await settle(page); await page.keyboard.press('Escape')

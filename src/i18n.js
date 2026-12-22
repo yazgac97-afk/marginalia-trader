@@ -223,7 +223,11 @@ function walk(root) {
   if (root.closest?.('.md, .textLayer, foliate-view')) return
   doAttrs(root)
   const tw = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
-    acceptNode: n => n.nodeType === 1 && n.matches?.('.md, .textLayer, foliate-view, textarea, code, pre, .katex') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    acceptNode: n => {
+      if (n.nodeType !== 1 || !n.matches?.('.md, .textLayer, foliate-view, textarea, code, pre, .katex')) return NodeFilter.FILTER_ACCEPT
+      if (n.tagName === 'TEXTAREA') doAttrs(n) // what you type is yours; the hint and the tooltip of the box are ours
+      return NodeFilter.FILTER_REJECT
+    },
   })
   let n
   while ((n = tw.nextNode())) n.nodeType === 3 ? doText(n) : doAttrs(n)
