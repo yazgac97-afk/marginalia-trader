@@ -2,6 +2,7 @@
 // Mixed into Reader (reader.js).
 import { h, icon, toast, modal, placePopover } from './dom.js'
 import { layer } from './layers.js'
+import { t } from '../i18n.js'
 
 const SHORT = new Set(['search', 'toc', 'bookmarks', 'quotes']) // quick jobs: a narrow panel is enough
 const store = { get: k => { try { return localStorage.getItem(k) } catch { return null } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, String(v)) } catch {} } }
@@ -159,6 +160,33 @@ export const readerParts = {
     this.applyPanel()
   },
   /** After a jump into the book: a panel that covers the page closes; one that leaves room stays open. */
+  /**
+   * 8.15: a passage by its two ends. Click the first word, scroll as far as you like, click the last word; everything between
+   * them is selected and the usual menu opens. No dragging, so it also works with a thumb and over many pages.
+   */
+  startRange() {
+    const v = this.viewer
+    if (!v?.pickRange) return toast('This book type cannot select a range')
+    this.hideSelectionPopup(); this.hideLassoSheet?.()
+    if (this.lasso.active) this.toggleLasso(false); if (this.snipper?.active) this.toggleSnip(false)
+    if (this.panelLayout === 'sheet' && this.el.classList.contains('panel-open')) this.closePanel()
+    const touch = matchMedia('(pointer: coarse)').matches, step = h('b', { class: 'rb-n' }), say = h('span', { class: 'rb-t' })
+    const at = (n, text) => { step.textContent = n; say.textContent = t(text) }
+    const bar = h('div', { class: 'range-bar', role: 'status', 'aria-live': 'polite' }, step, say, h('button', { class: 'btn small', onclick: () => v.cancelPick() }, 'Cancel'))
+    document.querySelector('.range-bar')?.remove()
+    at('1', touch ? 'Tap the first word' : 'Click the first word')
+    this.viewerWrap.append(layer(bar, () => v.cancelPick(), null))
+    v.pickRange({
+      from: () => at('2', touch ? 'Scroll as far as you like, then tap the last word' : 'Scroll as far as you like, then click the last word'),
+      miss: why => toast(why || 'There is no text here. Pick a word.'),
+      cancel: () => bar.remove(),
+      done: got => {
+        bar.remove()
+        const n = got?.rects?.length ? got.rects.at(-1).p - got.rects[0].p + 1 : 1
+        if ((got?.text?.length || 0) > 150_000) toast(`${n} pages selected. That is more than the AI can read at once: it will use the first part. For whole chapters use Select → Chapters…`, 9000)
+      },
+    })
+  },
   makeRoom() { if (this.el.classList.contains('panel-open') && (this.el.classList.contains('panel-full') || (this.panelLayout === 'sheet' && this.panelShare() > 0.6))) this.closePanel() },
 
   // ------------------------------------------------------------------ zoom menu, title sheet

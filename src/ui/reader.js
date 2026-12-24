@@ -614,6 +614,7 @@ export class Reader {
       h('div', { class: 'menu-head' }, 'Select — what should the AI work on?'),
       item('note', 'This page', 'The page you are reading', '', () => toAI('page')),
       pdf ? item('cards', 'Several pages…', 'Tick pages or type 3-7, 10', 'P', () => openPagePicker(this, { tab: 'pages' })) : null,
+      item('range', 'Range: from here to there', 'Click the first word, scroll, click the last word', '', () => this.startRange()),
       item('toc', 'Chapters…', 'Tick one or more chapters', pdf ? '' : 'P', () => openPagePicker(this, { tab: 'sections' })),
       item('book', 'Current chapter', 'The whole chapter you are in', '', () => toAI('section')),
       item('ocr', 'Image → Text', 'Drag a box: text + math for OneNote', 'O', () => this.startImageToText()),
@@ -889,6 +890,7 @@ export class Reader {
       { label: 'Toggle math mode', keys: 'M', group: 'Math', icon: 'sigma', run: () => this.toggleMath() },
       { label: 'AI key…', group: 'AI', icon: 'key', run: () => openKeyModal() })
     c.push(
+      { label: 'Select a range: from here to there', icon: 'range', run: () => this.startRange() },
       { label: 'Lasso tool', keys: 'L', icon: 'lasso', run: () => this.toggleLasso() },
       { label: 'Grab an area (Image → Text, symbols, formula breakdown…)', keys: 'S', icon: 'crop', run: () => this.toggleSnip(true) },
       { label: 'Open Grab panel', group: 'Panel', icon: 'crop', run: () => this.openPanel('grab') },
@@ -1106,7 +1108,7 @@ export class Reader {
     // 8.1.2: NEVER the long menu here. On Android the long-press fires before the selection event,
     // so wait for it; the short menu comes from the selection itself (More opens the long one).
     if (this.selPop) return
-    const norm = s => String(s || '').replace(/\s+/g, ' ').trim()
+    const norm = s => String(s || '').replace(/\s+/g, '') // the same passage, however the spaces were read
     clearTimeout(this._ctxT)
     this._ctxT = setTimeout(() => { if (!this.selPop && this.lastSel?.rect && norm(this.lastSel.text) === norm(text)) this.showSelectionPopup(this.lastSel) }, 450)
   }

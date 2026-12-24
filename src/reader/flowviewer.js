@@ -136,6 +136,7 @@ export class FlowViewer extends Emitter {
 
   #onLoad({ doc, index }) {
     const sel = () => {
+      if (this.#pick) return // 8.15: the first word of a range is only marked, it is not a selection yet
       clearTimeout(this._selT)
       this._selT = setTimeout(() => {
         const s = doc.getSelection()
@@ -150,6 +151,7 @@ export class FlowViewer extends Emitter {
         this.emit('selection', { text: s.toString().replace(/\s+/g, ' ').trim(), anchor: { cfi, index }, rect, context: (block?.textContent || '').replace(/\s+/g, ' ').slice(0, 1500) })
       }, 250)
     }
+    doc.addEventListener('click', e => this.#pickClick(e, doc), true)
     doc.addEventListener('selectionchange', sel)
     this.emit('doc', { doc, offset: () => doc.defaultView?.frameElement?.getBoundingClientRect() })
     doc.addEventListener('keydown', e => this.emit('keydown', e))
@@ -163,6 +165,33 @@ export class FlowViewer extends Emitter {
       tapT = setTimeout(() => { if (doc.getSelection().isCollapsed) this.emit('tap', { x, y }) }, 300)
     })
     doc.addEventListener('dblclick', () => { clearTimeout(tapT); setTimeout(sel, 10) })
+  }
+
+  // ---------- 8.15: from here to there ----------
+  #pick = null
+  /** Same as in the PDF viewer: first word, last word. Both must be in the same chapter (each chapter is its own document). */
+  pickRange(on = {}) { this.cancelPick(); this.clearSelection?.(); this.#pick = { on, from: null } }
+  get picking() { return !!this.#pick }
+  cancelPick() { const st = this.#pick; if (!st) return; this.#pick = null; st.from?.doc.getSelection()?.removeAllRanges(); st.on.cancel?.() }
+  #pickClick(e, doc) {
+    const st = this.#pick; if (!st || e.button) return
+    e.preventDefault(); e.stopImmediatePropagation()
+    const c = doc.caretRangeFromPoint?.(e.clientX, e.clientY) ?? (() => { const q = doc.caretPositionFromPoint?.(e.clientX, e.clientY); if (!q) return null; const r = doc.createRange(); r.setStart(q.offsetNode, q.offset); return r })()
+    const n = c?.startContainer, s = n?.nodeType === 3 ? n.data : ''
+    if (!s.trim()) return st.on.miss?.()
+    let a = Math.min(c.startOffset, s.length - 1), b
+    while (a > 0 && /\s/.test(s[a])) a--
+    b = a + 1
+    while (a > 0 && !/\s/.test(s[a - 1])) a--
+    while (b < s.length && !/\s/.test(s[b])) b++
+    const word = doc.createRange(); word.setStart(n, a); word.setEnd(n, b)
+    const sel = doc.getSelection()
+    if (!st.from) { st.from = { doc, word }; sel.removeAllRanges(); sel.addRange(word); return st.on.from?.() }
+    if (st.from.doc !== doc) return st.on.miss?.('In this kind of book both words must be in the same chapter')
+    const f = st.from.word, first = f.compareBoundaryPoints(Range.START_TO_START, word) <= 0 ? f : word, last = f.compareBoundaryPoints(Range.END_TO_END, word) >= 0 ? f : word
+    const r = doc.createRange(); r.setStart(first.startContainer, first.startOffset); r.setEnd(last.endContainer, last.endOffset)
+    this.#pick = null; sel.removeAllRanges(); sel.addRange(r)
+    st.on.done?.({ text: r.toString(), rects: [] })
   }
 
   // ---------- navigation ----------

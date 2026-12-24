@@ -6,6 +6,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import './pdf-textlayer.css'
 import { Emitter, rectInPolygon, bboxOf, intersects, canvasToDataURL } from './emitter.js'
 import { TRADERMATH } from '../edition.js'
+import { mapPage, boxesOf, between } from './textmap.js'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -73,9 +74,10 @@ export class PDFViewer extends Emitter {
     this.#resizeObs.observe(this.#scroll)
     this.#setupZoomGestures()
     document.addEventListener('selectionchange', this.#onSelChange)
-    document.addEventListener('selectionchange', this.#guardRange)
     window.addEventListener('pointerup', this.#endDrag); window.addEventListener('blur', this.#endDrag)
-    this.#scroll.addEventListener('pointerdown', e => { this.#dragging = e.button === 0; this.#tapAt = Date.now(); this.#lastLoc = null; if (this.#keepOn) this.dropKept() }, true)
+    this.#mouseSelect()
+    this.#scroll.addEventListener('pointerdown', e => { this.#dragging = e.button === 0; this.#tapAt = Date.now(); this.#lastLoc = null; if (this.#keepOn && !this.#pick) { const ranged = this.#keep?.ranged; this.dropKept(); if (ranged) this.emit('selection', null) } }, true)
+    document.addEventListener('copy', this.#onCopy)
     this.#scroll.addEventListener('wheel', () => { this.#lastLoc = null }, { passive: true })
     this.#loadOutline()
     if (TRADERMATH) import('../sims/index.js').then(async m => { const man = await m.loadManifest(this.#pdf); if (man) this.simCount = m.attachButtons(this.#pages, man) }).catch(e => console.warn('sims', e))
@@ -189,8 +191,8 @@ export class PDFViewer extends Emitter {
       if (entry.cancelled) return
       entry.textLayer = new pdfjs.TextLayer({ textContentSource: tc, container: textDiv, viewport: vp })
       await entry.textLayer.render()
-      const end = document.createElement('div'); end.className = 'endOfContent'; textDiv.append(end)
-      this.#drawHighlights(i); this.#drawKeep(i)
+      this.#arrange(i, textDiv, entry.textLayer.textDivs, tc, vp1)
+      this.#drawHighlights(i); this.#drawKeep(i); this.#drawPick(i)
       if (this.#searchTerm) this.#markSearch(i)
       this.#evict()
     } catch (e) {
@@ -207,7 +209,7 @@ export class PDFViewer extends Emitter {
     try { e.textLayer?.cancel() } catch {}
     const el = this.#pages[i].el
     el.querySelector('canvas')?.remove()
-    el.querySelector('.textLayer')?.remove()
+    el.querySelector('.textLayer')?.remove(); const m = this.#maps.get(i); if (m) m.divs = null
     if (!el.querySelector('.pdf-ph')) el.insertAdjacentHTML('afterbegin', `<div class="pdf-ph">${i + 1}</div>`)
     this.#rendered.delete(i)
   }
@@ -476,54 +478,231 @@ export class PDFViewer extends Emitter {
         if (this.#keep && !this.#keepOn && !letGo) this.#showKeep(true)
         this.emit('selection', null); return
       }
-      const text = sel.toString().replace(/\s+/g, ' ').trim()
+      const got = this.#cover(...this.#ends(sel.getRangeAt(0))), text = got.text.replace(/\s+/g, ' ').trim()
       if (!text) { this.emit('selection', null); return }
-      const range = sel.getRangeAt(0)
-      const rects = []
-      let page = null
-      for (const r of range.getClientRects()) {
-        if (r.width < 1 || r.height < 1) continue
-        const pi = this.#pageAt(r.left + r.width / 2, r.top + r.height / 2)
-        if (pi == null) continue
-        page ??= pi
-        const pr = this.#pages[pi].el.getBoundingClientRect()
-        rects.push({ p: pi, x: (r.left - pr.left) / pr.width, y: (r.top - pr.top) / pr.height, w: r.width / pr.width, h: r.height / pr.height })
-      }
-      const bounds = range.getBoundingClientRect()
-      const pt = (this.#textCache.get(page ?? this.#current) || '').replace(/\s+/g, ' ')
-      const at = pt.indexOf(text.slice(0, 40))
-      const context = at >= 0 ? pt.slice(Math.max(0, at - 300), at + text.length + 300) : ''
-      const anchor = this.#anchor({ page: page ?? this.#current, rects: mergeRects(rects) })
-      if (rects.length) { this.#keep = anchor; this.#keepAt = Date.now(); this.#showKeep(false) }
-      this.emit('selection', { text, anchor, rect: bounds, context })
+      this.#picked(got, text)
     }, 220)
   }
-  // 8.14: let go of the mouse a little past the end of a line and the browser used to take every line below as well
-  // (the letters are separate absolutely placed boxes). As in the standard PDF viewer, an invisible block moves right behind
-  // the last selected piece while you drag, so the selection ends where the pointer is.
-  #dragging = false; #prevRange = null
-  #guardRange = () => {
-    const sel = document.getSelection()
-    if (!this.#dragging || !sel?.rangeCount || sel.isCollapsed) return
-    const range = sel.getRangeAt(0), prev = this.#prevRange
-    const start = !!prev && (range.compareBoundaryPoints(Range.END_TO_END, prev) === 0 || range.compareBoundaryPoints(Range.START_TO_END, prev) === 0)
-    let a = start ? range.startContainer : range.endContainer
-    if (a.nodeType === 3) a = a.parentNode
-    if (!start && range.endOffset === 0) {
-      do { while (a && !a.previousSibling) a = a.parentNode; a = a?.previousSibling } while (a && !a.childNodes.length)
+  #dragging = false
+  #endDrag = () => { this.#dragging = false }
+
+  /**
+   * Selecting with the mouse. The browser is asked to leave it to us: a press in the empty space above, below or beside a line
+   * means the letter next to the pointer, on every system, and the passage ends exactly where the pointer is. Double and
+   * triple click, Shift+click, touch and the keyboard stay with the browser.
+   */
+  #press = null // { from, xy, moved }
+  #mouseSelect() {
+    const s = this.#scroll
+    s.addEventListener('mousedown', e => {
+      this.#press = null
+      if (e.button || e.detail > 1 || e.shiftKey || this.#pick || e.target.closest?.('button, a, input, .hl, .margin-note')) return
+      const from = this.#spotAt(e.clientX, e.clientY); if (!from) return
+      this.#press = { from, x0: e.clientX, y0: e.clientY, xy: null }
+      document.getSelection()?.removeAllRanges()
+    })
+    s.addEventListener('selectstart', e => { if (this.#press) e.preventDefault() })
+    s.addEventListener('dragstart', e => { if (this.#press) e.preventDefault() }) // the fresh selection must not be picked up and carried away
+    this._drag = e => {
+      const p = this.#press; if (!p) return
+      if (!(e.buttons & 1)) { this.#stopDrag(); return }
+      if (!p.xy && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 3) return
+      p.xy = [e.clientX, e.clientY]; this.#stretch()
+      const v = s.getBoundingClientRect(), d = e.clientY < v.top + 14 ? e.clientY - v.top - 14 : e.clientY > v.bottom - 14 ? e.clientY - v.bottom + 14 : 0
+      p.speed = Math.max(-28, Math.min(28, d * .6)); if (d) p.timer ??= setInterval(() => { if (!this.#press?.speed) return; s.scrollTop += this.#press.speed; this.#stretch() }, 16); else { clearInterval(p.timer); p.timer = null }
     }
-    const layer = a?.parentElement?.closest('.textLayer')
-    if (!layer || !this.#root.contains(layer)) return
-    this.#pagesEl.querySelectorAll('.textLayer').forEach(t => t.classList.toggle('selecting', range.intersectsNode(t)))
-    const end = layer.querySelector('.endOfContent')
-    if (end) { end.style.userSelect = 'text'; end.style.width = '100%'; end.style.height = '100%'; a.parentElement.insertBefore(end, start ? a : a.nextSibling) }
-    this.#prevRange = range.cloneRange()
+    window.addEventListener('mousemove', this._drag); window.addEventListener('mouseup', this.#stopDrag); window.addEventListener('blur', this.#stopDrag)
   }
-  #endDrag = () => {
-    if (!this.#dragging) return
-    this.#dragging = false; this.#prevRange = null
-    this.#pagesEl.querySelectorAll('.textLayer.selecting').forEach(t => { t.classList.remove('selecting') })
-    this.#pagesEl.querySelectorAll('.endOfContent').forEach(e => { e.style.cssText = ''; const l = e.closest('.textLayer'); if (l?.lastElementChild !== e) l.append(e) })
+  #stopDrag = () => { clearInterval(this.#press?.timer); this.#press = null }
+  #stretch() {
+    const p = this.#press, v = this.#scroll.getBoundingClientRect(), x = Math.max(v.left + 2, Math.min(v.left + this.#scroll.clientWidth - 2, p.xy[0])), y = Math.max(v.top + 2, Math.min(v.top + this.#scroll.clientHeight - 2, p.xy[1]))
+    const to = this.#spotAt(x, y) || this.#spotAt(...this.#ontoPage(x, y)); if (!to) return
+    const n = q => this.#maps.get(q.p)?.divs?.[q.k]?.firstChild, a = n(p.from), z = n(to)
+    if (a?.isConnected && z?.isConnected) document.getSelection().setBaseAndExtent(a, p.from.off, z, to.off)
+  }
+  /** The nearest point that lies on a page (the pointer is beside the pages or between two of them). */
+  #ontoPage(x, y) {
+    let best = [x, y], d = Infinity
+    for (const i of this.#rendered.keys()) {
+      const r = this.#pages[i].el.getBoundingClientRect(), px = Math.max(r.left + 3, Math.min(r.right - 3, x)), py = Math.max(r.top + 3, Math.min(r.bottom - 3, y)), k = Math.hypot(px - x, py - y)
+      if (k < d) { d = k; best = [px, py] }
+    }
+    return best
+  }
+  /** The character under (or next to) a point of the screen: { p, k, off }, or null when there is no text there. */
+  #spotAt(x, y) {
+    const d = document.elementFromPoint(x, y)?.closest?.('.textLayer > span'), n = d?.firstChild
+    if (d?._k == null || n?.nodeType !== 3 || !this.#maps.has(d._p)) return null
+    const R = document.createRange(); R.setStart(n, 0)
+    const w = o => { if (!o) return R.getBoundingClientRect().left; R.setEnd(n, o); return R.getBoundingClientRect().right }
+    R.setEnd(n, n.length); const box = R.getBoundingClientRect()
+    if (x <= box.left) return { p: d._p, k: d._k, off: 0 }
+    if (x >= box.right) return { p: d._p, k: d._k, off: n.length }
+    let lo = 0, hi = n.length // the last character that starts left of the point
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (w(m) <= x) lo = m; else hi = m }
+    const a = lo ? w(lo) : box.left, b = w(lo + 1)
+    return { p: d._p, k: d._k, off: x - a > b - x ? lo + 1 : lo }
+  }
+  /** Hand a selected passage to the app: text, place on the page(s), surrounding text. */
+  #picked({ rects, page }, text, extra = {}) {
+    const pt = (this.#textCache.get(page) || '').replace(/\s+/g, ' '), at = pt.indexOf(text.slice(0, 40))
+    const context = at >= 0 ? pt.slice(Math.max(0, at - 300), at + text.length + 300) : ''
+    const anchor = this.#anchor({ page, rects })
+    if (rects.length) { this.#keep = extra.ranged ? { ...anchor, ranged: true } : anchor; this.#keepAt = Date.now(); this.#showKeep(!!extra.ranged) }
+    this.emit('selection', { text, anchor, rect: this.#screenRect(rects), context })
+  }
+
+  // ---------- 8.15: the text layer in the order you see ----------
+  // The browser selects "from this piece of the file to that piece". In a PDF the pieces are stored in any order, and the space
+  // between lines and beside them belongs to nobody: a press there meant "from the top of the page". So the pieces are put in
+  // reading order, and each one also owns the empty space around it (invisible padding; the letters do not move).
+  #maps = new Map() // page → { map, divs } of the pages seen so far
+  #arrange(i, root, divs, tc, vp1) {
+    const W = vp1.width, H = vp1.height, bs = boxesOf(tc, vp1), s = this.#scale
+    divs.forEach((d, k) => { // where pdf.js really put the letters
+      const b = bs[k], x = parseFloat(d.style.left) / 100 * W, y = parseFloat(d.style.top) / 100 * H, h = b ? b.y1 - b.y0 : 0
+      d._k = k; d._p = i
+      if (!b || b.rot || !d.style.left.endsWith('%') || !d.style.top.endsWith('%')) return
+      b.x1 += x - b.x0; b.x0 = x; b.y0 = y; b.y1 = y + h
+    })
+    const map = mapPage(bs, W, H), m = parseFloat(root.style.getPropertyValue('--min-font-size')) || 1, frag = document.createDocumentFragment()
+    for (const k of [...map.seq, ...map.rest]) {
+      const d = divs[k], c = map.cell.get(k), b = map.box.get(k)
+      if (!d || !b.s) continue
+      if (c) {
+        const sx = (parseFloat(d.style.getPropertyValue('--scale-x')) || 1) / m, l = (b.x0 - c.l) * s, t = (b.y0 - c.t) * s
+        const over = 1 // neighbours overlap by a pixel, so rounding can never leave a crack between them
+        d.style.padding = `${t * m}px ${((c.r - b.x1) * s + over) / sx}px ${((c.b - b.y1) * s + over) * m}px ${l / sx}px`
+        d.style.margin = `${-t}px 0 0 ${-l}px`
+      }
+      frag.append(d)
+    }
+    root.replaceChildren(frag)
+    this.#maps.set(i, { map, divs })
+  }
+  /** The map of any page, on screen or not. */
+  async #mapOf(i) {
+    if (this.#maps.has(i)) return this.#maps.get(i)
+    const page = await this.#pdf.getPage(i + 1), vp1 = page.getViewport({ scale: 1 }), tc = this.#visibleText(i, await page.getTextContent())
+    const m = { map: mapPage(boxesOf(tc, vp1), vp1.width, vp1.height), divs: null }
+    if (!this.#maps.has(i)) this.#maps.set(i, m)
+    return this.#maps.get(i)
+  }
+  /** The two ends of a browser selection as places on the page: [{ p, k, off }, { p, k, off }]. */
+  #ends(range) {
+    const at = (n, off) => n.nodeType === 3 && n.parentElement?._k != null && this.#maps.has(n.parentElement._p) ? { p: n.parentElement._p, k: n.parentElement._k, off } : null
+    let a = at(range.startContainer, range.startOffset), z = at(range.endContainer, range.endOffset)
+    if (a && z) return [a, z]
+    const inside = [...this.#pagesEl.querySelectorAll('.textLayer > span')].filter(d => d._k != null && d.textContent && range.intersectsNode(d))
+    if (!inside.length) return [null, null]
+    a ??= { p: inside[0]._p, k: inside[0]._k, off: 0 }; const l = inside.at(-1); z ??= { p: l._p, k: l._k, off: l.textContent.length }
+    return [a, z]
+  }
+  /** Text and rectangles of everything between two places (also over several pages). Needs the maps of those pages. */
+  #cover(a, z) {
+    if (!a || !z) return { text: '', rects: [], page: this.#current }
+    const map = p => this.#maps.get(p)?.map, rank = x => map(x.p)?.at.get(x.k) ?? 0
+    if (a.p > z.p || (a.p === z.p && (rank(a) - rank(z) || a.off - z.off) > 0)) [a, z] = [z, a]
+    const texts = [], rects = []
+    for (let p = a.p; p <= z.p; p++) {
+      const m = this.#maps.get(p); if (!m) continue
+      const got = between(m.map, p === a.p ? a : null, p === z.p ? z : null, (k, off) => this.#xOf(p, k, off))
+      if (got.text) texts.push(got.text)
+      rects.push(...got.rects.map(r => ({ p, ...r })))
+    }
+    return { text: texts.join('\n'), rects, page: rects[0]?.p ?? a.p }
+  }
+  /** x of a character, measured on the letters on screen (null when the page is not on screen). */
+  #xOf(p, k, off) {
+    const m = this.#maps.get(p), n = m?.divs?.[k]?.firstChild
+    if (!n?.isConnected || n.nodeType !== 3 || !off) return null
+    const R = document.createRange(), pr = this.#pages[p].el.getBoundingClientRect(); R.setStart(n, 0); R.setEnd(n, Math.min(off, n.length))
+    const r = R.getBoundingClientRect(); return r.width ? (r.right - pr.left) / pr.width * m.map.W : null
+  }
+  #screenRect(rects) {
+    const b = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }, v = this.#scroll.getBoundingClientRect()
+    for (const r of rects) {
+      const pr = this.#pages[r.p].el.getBoundingClientRect(), t = pr.top + r.y * pr.height
+      if (rects.length > 1 && (t + r.h * pr.height < v.top || t > v.bottom)) continue // of a long passage, the part you can see
+      b.left = Math.min(b.left, pr.left + r.x * pr.width); b.right = Math.max(b.right, pr.left + (r.x + r.w) * pr.width); b.top = Math.min(b.top, t); b.bottom = Math.max(b.bottom, t + r.h * pr.height)
+    }
+    if (b.left === Infinity) Object.assign(b, { left: v.left + v.width / 2 - 40, right: v.left + v.width / 2 + 40, top: v.top + v.height / 2, bottom: v.top + v.height / 2 + 20 })
+    return { ...b, width: b.right - b.left, height: b.bottom - b.top }
+  }
+  /** Ctrl+C on the page: the text as you read it, line by line. */
+  #onCopy = e => {
+    const t = e.target; if (e.defaultPrevented || t?.closest?.('input, textarea, [contenteditable]')) return
+    const sel = document.getSelection(), live = sel && !sel.isCollapsed && this.#root.contains(sel.anchorNode)
+    const text = live ? this.#cover(...this.#ends(sel.getRangeAt(0))).text : this.#keepOn && this.#keep?.ranged && (!sel || sel.isCollapsed) ? this.#keepText : ''
+    if (!text) return
+    e.clipboardData.setData('text/plain', text); e.preventDefault()
+  }
+  #keepText = ''
+
+  // ---------- 8.15: from here to there ----------
+  #pick = null
+  /**
+   * Pick a passage by its first and its last word, with any scrolling in between. on: { from(), done(pages), miss(), cancel() }.
+   * Clicks go to the picker until the second word is picked or cancelPick() is called.
+   */
+  pickRange(on = {}) {
+    this.cancelPick(); this.clearSelection()
+    const st = this.#pick = { on, from: null }
+    st.click = async e => {
+      if (e.button || e.target.closest?.('button, a')) return
+      e.preventDefault(); e.stopPropagation()
+      const w = this.#wordAt(e.clientX, e.clientY)
+      if (!w) return on.miss?.()
+      if (!st.from) { st.from = w; this.#drawPick(); return on.from?.() }
+      this.#stopPick()
+      const got = await this.#span(st.from, w), text = got.text.replace(/\s+/g, ' ').trim()
+      this.#keepText = got.text
+      if (text) this.#picked(got, text, { ranged: true })
+      on.done?.(got)
+    }
+    st.move = e => { // a mouse shows the passage while you look for its end
+      if (!st.from || e.pointerType === 'touch') return
+      st.xy = [e.clientX, e.clientY]; st.raf ??= requestAnimationFrame(() => { st.raf = null; if (this.#pick === st) this.#preview(st) })
+    }
+    this.#scroll.addEventListener('click', st.click, true); this.#scroll.addEventListener('pointermove', st.move, { passive: true })
+    this.#root.classList.add('picking')
+  }
+  get picking() { return !!this.#pick }
+  cancelPick() { const st = this.#pick; if (!st) return; this.#stopPick(); this.dropKept(); st.on.cancel?.() }
+  #stopPick() {
+    const st = this.#pick; if (!st) return
+    this.#pick = null; if (st.raf) cancelAnimationFrame(st.raf)
+    this.#scroll.removeEventListener('click', st.click, true); this.#scroll.removeEventListener('pointermove', st.move)
+    this.#root.classList.remove('picking'); this.#pagesEl.querySelectorAll('.pick-mark').forEach(e => e.remove())
+  }
+  /** The whole word under a point: { p, k, a, b } (piece, first and last character). */
+  #wordAt(x, y) {
+    const q = this.#spotAt(x, y), s = q && this.#maps.get(q.p).map.box.get(q.k).s
+    if (!s?.trim()) return null
+    let a = Math.min(q.off, s.length - 1), b
+    while (a > 0 && /\s/.test(s[a])) a--
+    b = a + 1
+    while (a > 0 && !/\s/.test(s[a - 1])) a--
+    while (b < s.length && !/\s/.test(s[b])) b++
+    return { p: q.p, k: q.k, a, b }
+  }
+  async #span(v, w) {
+    const [f, l] = this.#sorted(v, w)
+    for (let p = f.p; p <= l.p; p++) await this.#mapOf(p)
+    return this.#cover({ p: f.p, k: f.k, off: f.a }, { p: l.p, k: l.k, off: l.b })
+  }
+  #sorted(v, w) { const rank = x => this.#maps.get(x.p).map.at.get(x.k) ?? 0; return (v.p - w.p || rank(v) - rank(w) || v.a - w.a) > 0 ? [w, v] : [v, w] }
+  #preview(st) {
+    const w = this.#wordAt(...st.xy); if (!w || Math.abs(w.p - st.from.p) > 6) return
+    const [f, l] = this.#sorted(st.from, w)
+    for (let p = f.p; p <= l.p; p++) if (!this.#maps.has(p)) return
+    this.#keep = this.#cover({ p: f.p, k: f.k, off: f.a }, { p: l.p, k: l.k, off: l.b }); this.#showKeep(true)
+  }
+  #drawPick(i = this.#pick?.from?.p) {
+    const f = this.#pick?.from; if (!f || f.p !== i) return
+    const r = this.#cover({ p: f.p, k: f.k, off: f.a }, { p: f.p, k: f.k, off: f.b }).rects[0]
+    this.#pagesEl.querySelectorAll('.pick-mark').forEach(e => e.remove())
+    if (r) this.#mark(i, r, 'pick-mark')
   }
   #pageAt(x, y) {
     for (const i of this.#rendered.keys()) {
@@ -589,7 +768,8 @@ export class PDFViewer extends Emitter {
       if (!intersects(pr, bb)) continue
       for (const span of el.querySelectorAll('.textLayer span')) {
         if (!span.textContent.trim()) continue
-        const r = span.getBoundingClientRect()
+        if (!intersects(span.getBoundingClientRect(), bb)) continue
+        const r = lettersOf(span) // without the empty space that belongs to it
         if (!intersects(r, bb)) continue
         if (rectInPolygon(r, pts)) words.push({ t: span.textContent, x: r.left, y: r.top, h: r.height, page: i })
       }
@@ -754,8 +934,9 @@ export class PDFViewer extends Emitter {
   setTypography() {}
 
   destroy() {
-    document.removeEventListener('selectionchange', this.#onSelChange); document.removeEventListener('selectionchange', this.#guardRange)
+    document.removeEventListener('selectionchange', this.#onSelChange); document.removeEventListener('copy', this.#onCopy)
     window.removeEventListener('pointerup', this.#endDrag); window.removeEventListener('blur', this.#endDrag)
+    this.#stopDrag(); window.removeEventListener('mousemove', this._drag); window.removeEventListener('mouseup', this.#stopDrag); window.removeEventListener('blur', this.#stopDrag)
     this.#io?.disconnect()
     this.#resizeObs?.disconnect(); clearTimeout(this._rz); clearTimeout(this._rzEnd); clearTimeout(this._flT)
     for (const i of [...this.#rendered.keys()]) this.#unrender(i)
@@ -774,16 +955,4 @@ function textFromContent(tc) {
   return s.replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').trim()
 }
 
-function mergeRects(rects) {
-  // merge rects on the same line for cleaner highlights
-  const out = []
-  for (const r of rects.sort((a, b) => a.p - b.p || a.y - b.y || a.x - b.x)) {
-    const last = out[out.length - 1]
-    if (last && last.p === r.p && Math.abs(last.y - r.y) < r.h * 0.5 && r.x <= last.x + last.w + 0.01) {
-      const x2 = Math.max(last.x + last.w, r.x + r.w)
-      last.w = x2 - last.x
-      last.h = Math.max(last.h, r.h)
-    } else out.push({ ...r })
-  }
-  return out
-}
+function lettersOf(span) { const R = document.createRange(); R.selectNodeContents(span); return R.getBoundingClientRect() }

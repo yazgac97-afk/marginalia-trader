@@ -148,7 +148,8 @@ export function installContextMenu(getProvider) {
     let text = '', source = '', context = ''
     const a = document.activeElement
     const now = isField(a) ? a.value.slice(a.selectionStart ?? 0, a.selectionEnd ?? 0) : document.getSelection()?.toString()
-    if (now?.trim()) { text = now.trim(); source = sourceOf(isField(a) ? a : document.getSelection()?.anchorNode?.parentElement) }
+    const flat = x => String(x || '').replace(/\s+/g, '')
+    if (now?.trim()) { text = book?.text && flat(book.text) === flat(now) ? book.text : now.trim(); source = sourceOf(isField(a) ? a : document.getSelection()?.anchorNode?.parentElement) }
     else if (book?.text && Date.now() - (book.at || 0) < 15000) { text = book.text; context = book.context || '' }
     else if (lastSel.text && Date.now() - lastSel.at < 15000) { text = lastSel.text; source = lastSel.source }
     if (!text) return toast('Select some text first')

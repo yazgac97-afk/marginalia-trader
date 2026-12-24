@@ -1,7 +1,7 @@
 // 8.14: one rule for Esc and for Android Back — the top temporary layer closes first, and the focus goes back to where it was.
 // A layer registers how it closes with layer(el, close); anything else in the list below is simply removed.
 const BODY = '.modal-wrap, .palette-wrap, .walk-wrap, .ctx-menu, .sel-bubble, .popover, .eq-pop, .footnote-pop, .title-pop, .tm-sim.tm-full, .notebook.overlay, .floatwin'
-const INNER = '.hl-menu, .lasso-sheet, .sel-popup'
+const INNER = '.hl-menu, .lasso-sheet, .sel-popup, .range-bar'
 
 /** Remember who opened a layer and how to close it. Returns el. */
 export function layer(el, close = null, opener = document.activeElement) {
