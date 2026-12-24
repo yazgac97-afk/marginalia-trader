@@ -24,8 +24,8 @@ Ayrıca yeni sürümün tanıtımını istedi.
 | Kitap | 8.14.0: başka yer de boyandı | 8.15.0 |
 |---|---|---|
 | Tradermath kitapçığı | 179 seçimin 64'ünde | 0 |
-| Basics of Quantitative Finance (formüllü PDF) | 119 seçimin 70'inde | 0 |
-| Toplam | 298'de 134 | 298'de 0 |
+| Basics of Quantitative Finance (formüllü PDF) | 119 seçimin 44'ünde | 0 |
+| Toplam | 298'de 108 | 298'de 0 |
 
 Seçimler bilerek özensiz yapıldı: kelimenin biraz üstünden, sol kenardan, iki satır arasından, satır sonunu geçerek ve aşağıdan yukarı. 8.14.0'da boyanan yer, seçilen yerden 900 px uzakta olabiliyordu.
 
@@ -37,6 +37,8 @@ Seçimler bilerek özensiz yapıldı: kelimenin biraz üstünden, sol kenardan, 
 - Üst üste binen parçalar daha koyu lekeler bırakıyordu. Artık her yer tek ton.
 - Kök işareti (√) bir üst satıra taşan küçük bir leke yapıyordu. Artık kendi satırında.
 - Toplam işareti (∑) önündeki kesir ve üstündeki, altındaki harfler ayrı satır sanılıyordu. Artık formül tek parça seçiliyor. Beş kitabın 11.000'den fazla satırını eskisiyle karşılaştırdım; değişen her satır yalnızca bu tür formüllerdi.
+- Tablolar iki sütunlu yazı sanılabiliyordu; bir satırı seçerken alttaki satırlar da boyanıyordu. Artık tablo satır satır, gerçek iki sütunlu yazı sütun sütun okunuyor. 511 sayfalık kitapçığın her sayfasında kontrol edildi.
+- Grafiklerin yan yazıları (dikey eksen adı) seçimi bozabiliyordu. Artık bozmuyor, istersen ayrıca seçiliyor.
 - “Worked example” düğmesinin adı masaüstünde “Worked exam…” diye kesiliyordu. Artık tam okunuyor.
 
 **Neden:** Tarayıcı seçimi sayfada göründüğü yere göre değil, PDF dosyasındaki sıraya göre yapıyor. Harflerin arası ve kenarlar da "hiçbir yere" ait değil; oraya basınca seçim sayfanın başından başlıyor. 8.14'te yalnızca satır sonu düzeltilmişti.

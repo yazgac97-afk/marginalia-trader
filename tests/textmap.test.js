@@ -17,6 +17,16 @@ describe('reading order', () => {
   const col = (x, w, n, dy = 0) => Array.from({ length: n }, (_, i) => [`${w}${i} some words in a column`, x, 10 + i * 14 + dy, x + 120])
   it('two columns of running text: left first, then right', () => { const L = col(10, 'L', 10), R = col(160, 'R', 10, 5), m = mapPage(B(L.flatMap((l, i) => [l, R[i]])), 300, 200); expect(text(m).map(t => t.slice(0, 2))).toEqual([...L, ...R].map(l => l[0].slice(0, 2))) })
   it('a table keeps its rows', () => { const m = mapPage(B(Array.from({ length: 8 }, (_, i) => [[`row ${i}`, 10, 10 + i * 14, 40], [`${i}.5`, 200, 10 + i * 14, 220]]).flat()), 300, 200); expect(text(m)[3]).toBe('row 3|3.5') })
+  it('a table with two pairs of label and value keeps its rows, although each half is long', () => {
+    const L = ['Square root of 252', '(one-tailed) z', '(99%, two-tailed)', '(52 over 5)', 'Var of a die', '1 - (5/6)^4'], R = ['P(|Z| < 1), (< 2), (< 3)', '(95%, two-tailed) z', 'z for 80% power', 'the constant e', 'ln 2 rounded', 'pi to four places']
+    const m = mapPage(B(L.flatMap((l, i) => [[l, 10, 10 + i * 14, 90], ['1.234567', 100, 10 + i * 14, 135], [R[i], 160, 10 + i * 14, 250], ['68%, 95%', 255, 10 + i * 14, 290]])), 300, 200)
+    expect(text(m)).toHaveLength(6); expect(text(m)[4]).toBe('Var of a die|1.234567|ln 2 rounded|68%, 95%')
+  })
+  it('a table whose last column holds whole sentences keeps its rows too', () => {
+    const L = [['Returns', 'Normal'], ['', 'approx.'], ['Prices', 'Lognormal'], ['', 'positive'], ['Up and down moves', 'Binomial'], ['Defaults and rare events', 'Poisson']]
+    const m = mapPage(B(L.flatMap(([a, b], i) => [...(a ? [[a, 10, 10 + i * 12, 10 + a.length * 4]] : []), [b, 115, 10 + i * 12, 150], ['a price cannot be negative which rules it', 170, 10 + i * 12, 290]])), 300, 200)
+    expect(text(m)).toHaveLength(6); expect(text(m)[2]).toBe('Prices|Lognormal|a price cannot be negative which rules it')
+  })
   it('a heading over two columns comes first', () => { const m = mapPage(B([...col(160, 'R', 8, 30), ...col(10, 'L', 8, 30), ['A title that runs over both of the columns', 10, 10, 280]]), 300, 250); expect(text(m)[0]).toMatch(/^A title/); expect(text(m)[1]).toMatch(/^L0/) })
 })
 describe('the area of each piece', () => {

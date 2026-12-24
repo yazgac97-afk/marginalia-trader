@@ -106,8 +106,13 @@ function gutter(bs, l, r) {
   const em = median(bs.map(hgt)) || 10, W = r - l, span = hull(bs)
   let best = null
   const prose = side => {
-    const n = new Set(side.map(b => Math.round(cy(b) / (em * 1.1)))).size, chars = side.reduce((s, b) => s + b.s.trim().length, 0)
-    return n >= 4 && chars / n >= 16
+    const n = new Set(side.map(b => Math.round(cy(b) / (em * 1.1)))).size, chars = side.reduce((s, b) => s + [...b.s.trim()].length, 0)
+    if (n < 4 || chars / n < 16 || words(side) / n < 2.2) return false // "Var of a die  35/12" is a row of a table, not a sentence
+    const rows = new Map(); for (const b of side) { const k = Math.round(cy(b) / (em * 1.1)), r = rows.get(k); if (r) r.push(b); else rows.set(k, [b]) }
+    const holes = [...rows.values()].filter(r => r.sort((p, q) => p.x0 - q.x0).some((b, i) => i && b.x0 - Math.max(...r.slice(0, i).map(q => q.x1)) > em * 1.3)).length
+    if (holes / rows.size > 0.35) return false // most lines have a wide hole in the same half: columns of a table
+    const w = [...rows.values()].map(r => { const h = hull(r); return h.x1 - h.x0 }).sort((p, q) => p - q), full = w[Math.floor(w.length * 0.9)] || 0
+    return w.filter(q => q > full * 0.75).length / w.length >= (n >= 25 ? 0.4 : 0.7) // running text fills its lines; the cells of a table end where they like
   }
   for (let x = l + W * 0.22; x <= l + W * 0.78; x += Math.max(1.5, W / 300)) {
     const cross = bs.filter(b => b.x0 < x + em * 0.35 && b.x1 > x - em * 0.35).map(b => [b.y0, b.y1]).sort((a, b) => a[0] - b[0])
