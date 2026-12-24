@@ -1,6 +1,6 @@
 // Synthetic test book (no real or paid book is used): 96 pages with a text layer, roman front matter (i–v), printed
 // page 4 = PDF page 9, an outline, one page without text (PDF 12) and a live simulator box (Basis convergence, PDF 20).
-import { PDFDocument, StandardFonts, PDFName, PDFNumber, PDFString, PDFHexString, rgb } from 'pdf-lib'
+import { PDFDocument, StandardFonts, degrees, PDFName, PDFNumber, PDFString, PDFHexString, rgb } from 'pdf-lib'
 
 const W = 595.28, H = 841.89
 export const FORMULA = 'SE = sqrt( p x (1 - p) / n )'
@@ -72,6 +72,7 @@ export async function makeHardBook() {
   const y = 770 - 9 * 17 - 40
   draw.push(() => p1.drawText('rho =', { x: 220, y, size: 12, font }), () => p1.drawText('sX sY', { x: 262, y: y - 8.2, size: 12, font }), () => p1.drawText('Cov XY', { x: 257, y: y + 8.1, size: 12, font }), () => p1.drawText('+ 1', { x: 305, y, size: 12, font }))
   for (const k of [13, 2, 22, 7, 19, 0, 23, 5, 11, 17, 3, 21, 9, 15, 1, 20, 6, 12, 18, 4, 8, 14, 10, 16]) draw[k]()
+  p1.drawText('AXISLABEL return in percent', { x: 40, y: 480, size: 12, font, rotate: degrees(90) }) // text that runs upwards, beside the lines
   const p2 = doc.addPage([W, H])
   for (let k = 1; k <= 30; k++) for (const [s, x] of [['L', 60], ['R', 315]]) p2.drawText(`${s}${two(k)} words of the ${s === 'L' ? 'left' : 'right'} column go on`, { x, y: 770 - k * 16 - (s === 'R' ? 5 : 0), size: 11, font })
   for (let n = 3; n <= 14; n++) { const p = doc.addPage([W, H]); p.drawText('RUNNINGHEAD Hard to select', { x: 70, y: 805, size: 10, font }); p.drawText(String(n), { x: 290, y: 30, size: 10, font }); for (let k = 1; k <= 25; k++) p.drawText(`G${two(n)}x${two(k)} plain text on page ${n} line ${k} with some more words`, { x: 70, y: 780 - k * 24, size: 12, font }) }

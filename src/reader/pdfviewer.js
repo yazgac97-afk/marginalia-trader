@@ -517,10 +517,15 @@ export class PDFViewer extends Emitter {
     window.addEventListener('mousemove', this._drag); window.addEventListener('mouseup', this.#stopDrag); window.addEventListener('blur', this.#stopDrag)
   }
   #stopDrag = () => { const p = this.#press; if (!p) return; clearInterval(p.timer); this.#press = null; if (p.wait) this.#onSelChange() }
+  #turned = q => this.#maps.has(q.p) && !this.#maps.get(q.p).map.at.has(q.k) // text that runs upwards, e.g. beside the axis of a chart: not in the lines of the page
   #stretch() {
     const p = this.#press, v = this.#scroll.getBoundingClientRect(), x = Math.max(v.left + 2, Math.min(v.left + this.#scroll.clientWidth - 2, p.xy[0])), y = Math.max(v.top + 2, Math.min(v.top + this.#scroll.clientHeight - 2, p.xy[1]))
-    const to = this.#spotAt(x, y) || this.#spotAt(...this.#ontoPage(x, y)); if (!to) return
-    const n = q => this.#maps.get(q.p)?.divs?.[q.k]?.firstChild, a = n(p.from), z = n(to)
+    const n = q => this.#maps.get(q.p)?.divs?.[q.k]?.firstChild, side = this.#turned(p.from), to = this.#spotAt(x, y, side) || (side ? null : this.#spotAt(...this.#ontoPage(x, y), side)); if (!to) return
+    const a = n(p.from), z = n(to)
+    if (side) { // whole pieces
+      if (to.p !== p.from.p || !a?.isConnected || !z?.isConnected || Math.hypot(x - p.x0, y - p.y0) < 8) return
+      const back = to.k < p.from.k; document.getSelection().setBaseAndExtent(a, back ? a.length : 0, z, back ? 0 : z.length); return
+    }
     if (a?.isConnected && z?.isConnected) document.getSelection().setBaseAndExtent(a, p.from.off, z, to.off)
   }
   /** The nearest point that lies on a page (the pointer is beside the pages or between two of them). */
@@ -532,9 +537,11 @@ export class PDFViewer extends Emitter {
     }
     return best
   }
-  /** The character under (or next to) a point of the screen: { p, k, off }, or null when there is no text there. */
-  #spotAt(x, y) {
-    const d = document.elementFromPoint(x, y)?.closest?.('.textLayer > span'), n = d?.firstChild
+  /** The character under (or next to) a point of the screen: { p, k, off }, or null when there is no text there. side: only text that runs upwards (true) or only text in lines (false). */
+  #spotAt(x, y, side = null) {
+    let d = document.elementFromPoint(x, y)?.closest?.('.textLayer > span')
+    if (d && side != null && this.#turned({ p: d._p, k: d._k }) !== side) d = document.elementsFromPoint(x, y).find(e => e._k != null && e.matches('.textLayer > span') && this.#turned({ p: e._p, k: e._k }) === side)
+    const n = d?.firstChild
     if (d?._k == null || n?.nodeType !== 3 || !this.#maps.has(d._p)) return null
     const R = document.createRange(); R.setStart(n, 0)
     const w = o => { if (!o) return R.getBoundingClientRect().left; R.setEnd(n, o); return R.getBoundingClientRect().right }
@@ -604,6 +611,10 @@ export class PDFViewer extends Emitter {
   /** Text and rectangles of everything between two places (also over several pages). Needs the maps of those pages. */
   #cover(a, z) {
     if (!a || !z) return { text: '', rects: [], page: this.#current }
+    if (a.p === z.p && this.#turned(a) && this.#turned(z)) { // text that runs upwards: piece by piece
+      const m = this.#maps.get(a.p), ks = m.map.rest.filter(k => k >= Math.min(a.k, z.k) && k <= Math.max(a.k, z.k) && m.map.box.get(k).s.trim() && m.divs?.[k]?.isConnected), pr = this.#pages[a.p].el.getBoundingClientRect()
+      return { text: ks.map(k => m.map.box.get(k).s.trim()).join(' '), page: a.p, rects: ks.map(k => { const b = m.divs[k].getBoundingClientRect(); return { p: a.p, x: (b.left - pr.left) / pr.width, y: (b.top - pr.top) / pr.height, w: b.width / pr.width, h: b.height / pr.height } }) }
+    }
     const map = p => this.#maps.get(p)?.map, rank = x => map(x.p)?.at.get(x.k) ?? 0
     if (a.p > z.p || (a.p === z.p && (rank(a) - rank(z) || a.off - z.off) > 0)) [a, z] = [z, a]
     const texts = [], rects = []
@@ -681,7 +692,7 @@ export class PDFViewer extends Emitter {
   }
   /** The whole word under a point: { p, k, a, b } (piece, first and last character). */
   #wordAt(x, y) {
-    const q = this.#spotAt(x, y), s = q && this.#maps.get(q.p).map.box.get(q.k).s
+    const q = this.#spotAt(x, y, false), s = q && this.#maps.get(q.p).map.box.get(q.k).s
     if (!s?.trim()) return null
     let a = Math.min(q.off, s.length - 1), b
     while (a > 0 && /\s/.test(s[a])) a--

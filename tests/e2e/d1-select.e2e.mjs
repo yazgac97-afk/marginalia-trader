@@ -62,6 +62,13 @@ test('D1.10 hold still, then drag: a box is grabbed and no text gets selected', 
   await page.evaluate(() => { window.marginalia.reader.lastSel = null }); await page.mouse.move(a.l - 8, a.t - 2); await page.mouse.down(); await page.waitForTimeout(800); await page.mouse.move((a.l + z.r) / 2, a.m + 30, { steps: 5 }); expect(await page.locator('.snip-layer.dragging').count()).toBe(1); await page.mouse.move(z.r + 8, z.b + 3, { steps: 5 })
   expect(await page.evaluate(() => getSelection().toString())).toBe(''); await page.mouse.up(); await expect.poll(() => page.evaluate(() => window.marginalia.reader.grab.items.map(i => i.text).join())).toContain('P06'); expect(await page.evaluate(() => window.marginalia.reader.lastSel)).toBe(null)
 })
+test('D1.11 text that runs upwards beside the lines neither disturbs a selection nor gets lost', async ({ page }, info) => {
+  test.skip(!isDesktop(info), 'mouse'); await open(page); const ax = await page.evaluate(() => { const s = [...document.querySelectorAll('.pdf-page[data-i="0"] .textLayer > span')].find(s => s.textContent.includes('AXISLABEL')); const r = s.getBoundingClientRect(); return { x: r.left + r.width / 2, t: r.top, b: r.bottom, h: r.height } }); expect(ax.h).toBeGreaterThan(80)
+  const sel = () => page.evaluate(() => window.marginalia.reader.lastSel?.text || ''), a = await box(page, 'P05'); await page.evaluate(() => { window.marginalia.reader.lastSel = null })
+  await page.mouse.move(a.l + 60, a.m); await page.mouse.down(); await page.mouse.move(ax.x + 6, ax.b - 20, { steps: 6 }); await page.mouse.move(ax.x, ax.b - 20, { steps: 3 }); expect((await page.evaluate(() => getSelection().toString())).length).toBeLessThan(900); await page.mouse.up(); await expect.poll(sel).toMatch(/P0[56]/); expect(await sel()).not.toContain('AXISLABEL')
+  await page.keyboard.press('Escape'); await page.evaluate(() => { window.marginalia.reader.viewer.clearSelection(); window.marginalia.reader.lastSel = null }); await page.waitForTimeout(400)
+  await page.mouse.move(ax.x, ax.b - 10); await page.mouse.down(); await page.mouse.move(ax.x, ax.t + 10, { steps: 6 }); await page.mouse.up(); await expect.poll(sel).toBe('AXISLABEL return in percent')
+})
 test('D1.7 no point of the page belongs to nobody, and the letters did not move', async ({ page }) => {
   await open(page, 1)
   const r = await page.evaluate(() => {
