@@ -59,3 +59,21 @@ export async function makeBook({ title = 'Fundamentals of Probability and Statis
   }
   return Buffer.from(await doc.save({ useObjectStreams: false }))
 }
+
+/**
+ * 8.15: a book that is hard to select in. Page 1: the lines are stored in a shuffled order and there is a fraction. Page 2: two
+ * columns stored row by row (left, right, left, right). Pages 3–14: plain lines. Every line starts with its own word.
+ */
+export async function makeHardBook() {
+  const doc = await PDFDocument.create(); doc.setTitle('Hard to select'); doc.setAuthor('Test Author')
+  const font = await doc.embedFont(StandardFonts.TimesRoman), two = n => String(n).padStart(2, '0')
+  const p1 = doc.addPage([W, H]), draw = []
+  for (let k = 1; k <= 20; k++) draw.push(() => p1.drawText(`P${two(k)} this line says what line number ${k} has to say and then it stops here E${two(k)}`, { x: 70, y: 770 - (k - 1) * 17 - (k > 10 ? 60 : 0), size: 12, font }))
+  const y = 770 - 9 * 17 - 40
+  draw.push(() => p1.drawText('rho =', { x: 220, y, size: 12, font }), () => p1.drawText('sX sY', { x: 262, y: y - 8.2, size: 12, font }), () => p1.drawText('Cov XY', { x: 257, y: y + 8.1, size: 12, font }), () => p1.drawText('+ 1', { x: 305, y, size: 12, font }))
+  for (const k of [13, 2, 22, 7, 19, 0, 23, 5, 11, 17, 3, 21, 9, 15, 1, 20, 6, 12, 18, 4, 8, 14, 10, 16]) draw[k]()
+  const p2 = doc.addPage([W, H])
+  for (let k = 1; k <= 30; k++) for (const [s, x] of [['L', 60], ['R', 315]]) p2.drawText(`${s}${two(k)} words of the ${s === 'L' ? 'left' : 'right'} column go on`, { x, y: 770 - k * 16 - (s === 'R' ? 5 : 0), size: 11, font })
+  for (let n = 3; n <= 14; n++) { const p = doc.addPage([W, H]); for (let k = 1; k <= 25; k++) p.drawText(`G${two(n)}x${two(k)} plain text on page ${n} line ${k} with some more words`, { x: 70, y: 780 - k * 24, size: 12, font }) }
+  return Buffer.from(await doc.save({ useObjectStreams: false }))
+}

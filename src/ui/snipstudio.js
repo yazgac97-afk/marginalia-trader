@@ -6,6 +6,7 @@ import { cardsButton } from './cards.js'
 import { h, icon, iconBtn, toast, modal, lengthSeg } from './dom.js'
 import { renderCited as renderMarkdown } from './cites.js'
 import { chat, AIError } from '../ai/client.js'
+import { MATH_TOOLS, MATH_STYLE, AGAIN } from '../ai/plainmath.js'
 import { SNIP_TOOLS, SNIP_GROUPS, LENSES, DIAGRAM_KINDS, NO_LENGTH, lengthRule, teachLength, chainLength, CHAIN_TOKENS, snipSystem, snipPrompt } from '../ai/prompts.js'
 import { settings, LANGUAGES, hasKey } from '../settings.js'
 import { copyForOffice, copyForOneNote, oneNoteButton, latexDocument, copyText, copyImageData } from './clip.js'
@@ -283,14 +284,14 @@ export class SnipStudio {
     const lang = this.#lang(toolId)
     const len = NO_LENGTH.has(toolId) ? null : (length || settings.answerLength || 'medium')
     const itemsKey = hashStr(this.items.map(i => i.image ? hashStr(i.image) : hashStr(i.text || '')).join('|'))
-    const key = `snip:${itemsKey}:${toolId === 'combo' ? 'combo-' + ids.join('-') : toolId === 'diagram' ? 'diagram-' + kind : toolId}:${lang}:${len || ''}`
+    const key = `snip:${itemsKey}:${toolId === 'combo' ? 'combo-' + ids.join('-') : toolId === 'diagram' ? 'diagram-' + kind : toolId}:${lang}:${len || ''}${MATH_TOOLS.has(toolId) || ['teach', 'intuition', 'explain'].includes(toolId) ? '~' + MATH_STYLE : ''}`
     const existing = this.cards.find(c => c.key === key && c.done)
     if (existing && !force && !prev) { existing.el.classList.remove('flash'); void existing.el.offsetWidth; existing.el.classList.add('flash'); existing.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); return }
     const n = this.items.length
     const prompt = toolId === 'img2text' && n > 1
       ? `${snipPrompt('img2text', '', '')}\nTranscribe every grab in order; start each with a line "###### Grab N".`
       : snipPrompt(toolId, '', extra || (toolId === 'translate' ? lang : ['teach', 'memorize', 'keyformulas', 'essence', 'reasoning', 'mechanics', 'flowcash', 'flowcashm', 'dissect', 'dissectex', 'dissectder', 'payoff', 'dissectarg'].includes(toolId) ? this.#whereInBook() : ''))
-    const fullPrompt = prompt + (toolId === 'teach' ? teachLength(len) : toolId === 'reasoning' ? chainLength(len) : len ? lengthRule(len, prev) : '')
+    const fullPrompt = prompt + (toolId === 'teach' ? teachLength(len) : toolId === 'reasoning' ? chainLength(len) : len ? lengthRule(len, prev, toolId) : '')
     const title = toolId === 'diagram' ? `Diagram — ${DIAGRAM_KINDS.find(k => k[0] === kind)?.[1]}` : (toolId === 'img2text' && n > 1 ? `Image → Text (all ${n})` : tool.label)
     const card = this.#card({ key, tool: toolId, title, iconName: tool.icon, q: fullPrompt, len, lang: toolId === 'translate' ? '→ ' + lang : lang === 'Auto' ? '' : lang, redo: () => this.run(toolId, { force: true, ids, kind, length: len }), relen: (L, md, at) => this.run(toolId, { force: true, ids, kind, length: L, prev: md, replace: at }), replace })
     if (toOneNote) { card.toOneNote = { anchor: this.items[0]?.anchor || null, title: this.items[0]?.label || 'Grab' }; card.title += ' → OneNote' }
@@ -313,6 +314,13 @@ export class SnipStudio {
     const fullQ = q + lengthRule(len, prev)
     const card = this.#card({ key: null, tool: 'ask', title: q, iconName: 'message', q: fullQ, len, lang: '', isQuestion: true, redo: () => this.ask(q, { length: len }), relen: (L, md, at) => this.ask(q, { length: L, prev: md, replace: at }), replace })
     await this.#stream(card, { model: settings.model, maxTokens: len === 'xl' ? 12000 : len === 'long' ? 8000 : 5000, prompt: fullQ })
+  }
+
+  /** 8.15: the same answer again, simpler, or one more example of it. */
+  async again(from, kind) {
+    const name = kind === 'simpler' ? 'Simpler' : 'Another example', q = `The answer I have just read:\n<answer>\n${stripImages(from.orig ?? from.md).slice(0, 12000)}\n</answer>\n\n${AGAIN[kind]}`
+    const card = this.#card({ key: null, tool: 'ask', title: `${name} · ${from.title}`, iconName: kind === 'simpler' ? 'feather' : 'calc', q, lang: '', redo: () => this.again(from, kind) })
+    await this.#stream(card, { model: settings.model, maxTokens: 5000, prompt: q })
   }
 
   /** 8.8.6: remove every answer (grabs stay), with Undo. */
@@ -354,7 +362,9 @@ export class SnipStudio {
         card.fold = h('button', { class: 'icon-btn fold-btn', title: 'Collapse / expand this result', onclick: () => this.#fold(card) }, icon('chevD', 16)),
         iconBtn('refresh', 'Regenerate', () => { card.el.remove(); this.cards = this.cards.filter(c => c !== card); redo() }),
         iconBtn('x', 'Remove', () => { card.abort?.abort(); card.el.remove(); this.cards = this.cards.filter(c => c !== card) })),
-      body, foot)
+      body, card.again = isText || tool === 'diagram' ? null : h('div', { class: 'msg-again', hidden: true }, h('span', { class: 'muted small' }, 'Still not clear?'),
+        h('button', { class: 'btn small', title: 'The same thing again, much simpler, with smaller numbers', onclick: () => this.again(card, 'simpler') }, icon('feather', 13), 'Simpler'),
+        h('button', { class: 'btn small', title: 'One more example with other numbers, then a question for you', onclick: () => this.again(card, 'another') }, icon('calc', 13), 'Another example')), foot)
     card.body = body; card.status = status; card.foot = foot
     // 8.8.9: right-click → Delete this answer (with Undo)
     card.el.dataset.railLabel = title
@@ -397,6 +407,7 @@ export class SnipStudio {
     if (card.toOneNote && !card.sentOneNote && String(text).trim() && !/^\*\*Error/.test(text)) { card.sentOneNote = true; import('../onenote/study.js').then(S => S.grabToOneNote({ md: text, ...card.toOneNote })) }
     card.status.remove()
     card.foot.hidden = false
+    if (card.again) card.again.hidden = !/\$/.test(text)
     if (saved) card.savedTag.hidden = false
     // 8.11.0: work inside the result — additions, edits, rewrites
     if (String(text).trim() && !/^\*\*Error/.test(text)) {

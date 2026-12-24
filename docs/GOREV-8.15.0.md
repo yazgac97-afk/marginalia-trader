@@ -19,16 +19,15 @@ Ayrıca yeni sürümün tanıtımını istedi.
 
 ## 1 · Vurgu başka yerlere sıçrıyor
 
-**Ölçtüğüm (8.14.0, gerçek kitapçık, gerçek fare hareketi):**
+**Ölçtüğüm (gerçek fare hareketi, senin iki kitabın, iki sürümde aynı 298 seçim):**
 
-| Seçim nasıl yapıldı | Tradermath kitapçığı | Basics of Quant Finance (formüllü PDF) |
+| Kitap | 8.14.0: başka yer de boyandı | 8.15.0 |
 |---|---|---|
-| Kelimenin 3 px üstünden başlayınca | 21 denemenin 21'inde başka yer de boyandı | 12'de 12 |
-| Sol kenar boşluğundan başlayınca | 21'de 20 | 11'de 11 |
-| Aşağıdan yukarı | 21'de 1 | 12'de 7 |
-| İki satır arasında bitince | 21'de 2 | 12'de 7 |
+| Tradermath kitapçığı | 179 seçimin 64'ünde | 0 |
+| Basics of Quantitative Finance (formüllü PDF) | 119 seçimin 70'inde | 0 |
+| Toplam | 298'de 134 | 298'de 0 |
 
-Boyanan yer, seçilen yerden 900 px uzakta olabiliyor.
+Seçimler bilerek özensiz yapıldı: kelimenin biraz üstünden, sol kenardan, iki satır arasından, satır sonunu geçerek ve aşağıdan yukarı. 8.14.0'da boyanan yer, seçilen yerden 900 px uzakta olabiliyordu.
 
 **Neden:** Tarayıcı seçimi sayfada göründüğü yere göre değil, PDF dosyasındaki sıraya göre yapıyor. Harflerin arası ve kenarlar da "hiçbir yere" ait değil; oraya basınca seçim sayfanın başından başlıyor. 8.14'te yalnızca satır sonu düzeltilmişti.
 

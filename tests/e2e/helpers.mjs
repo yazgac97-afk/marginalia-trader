@@ -112,10 +112,12 @@ export async function settle(page, sel = '.side-panel, .pdf-page canvas, .viewer
 }
 export const pdfPage = page => page.evaluate(() => window.marginalia.reader.viewer.currentPage + 1)
 /** Select the formula line (a real DOM range from a real mouse drag on desktop, a real range on touch). */
+/** Where the letters of an element are (since 8.15 an element of the text layer also owns the empty space around it). */
+export const lettersBox = loc => loc.evaluate(el => { const r = document.createRange(); r.selectNodeContents(el); const b = r.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height } })
 export async function selectFormula(page, { touch = false, text = FORMULA } = {}) {
   const span = page.locator('.textLayer span', { hasText: text }).first()
   await span.scrollIntoViewIfNeeded(); await settle(page); await page.evaluate(() => { getSelection().removeAllRanges(); window.marginalia.reader.lastSel = null }); await page.waitForTimeout(260)
-  const b = await span.boundingBox()
+  const b = await lettersBox(span)
   if (!touch) {
     await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down()
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 4 }); await page.mouse.move(b.x + b.width + 2, b.y + b.height / 2, { steps: 4 }); await page.mouse.up()

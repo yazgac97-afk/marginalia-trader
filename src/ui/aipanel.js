@@ -5,6 +5,7 @@ import { t } from '../i18n.js'
 
 import { renderCited as renderMarkdown } from './cites.js'
 import { chat, AIError } from '../ai/client.js'
+import { MATH_TOOLS, MATH_STYLE, AGAIN, hasMath } from '../ai/plainmath.js'
 import { ACTIONS, MORE_ACTIONS, LENSES, NO_LENGTH, LIT_TOOLS, lengthRule, teachLength, chainLength, CHAIN_TOKENS, actionPrompt, systemPrompt } from '../ai/prompts.js'
 import { documentContext, selectionContext } from '../ai/docindex.js'
 import { openPagePicker, pickLabel } from './pagepicker.js'
@@ -58,7 +59,7 @@ export class AIPanel {
     const section = (label, ...kids) => h('div', { class: 'ai-sec' }, h('div', { class: 'ai-sec-label' }, label), h('div', { class: 'ai-grid' }, kids))
     this.mathChips = section('Math',
       tool('latex', '→ LaTeX (OneNote)', 'sigma', 'Convert to LaTeX — paste into OneNote/Word as real equations'),
-      tool('mathexplain', 'Explain math', 'sigma', 'Step-by-step: symbols, derivation, intuition, worked example'))
+      tool('mathexplain', 'Explain math', 'sigma', 'What does this mean? From zero: first with numbers, then with letters'))
     this.mathChips.hidden = true
     this.litSec = h('div', { class: 'ai-sec lit-sec' })
     this.#renderLit = () => {
@@ -86,10 +87,10 @@ export class AIPanel {
         tool('purpose', 'Purpose', 'target', 'What it is for, what problem it solves, why it is here'),
         tool('compare', 'Compare (vs)', 'cards', 'Compared with related ideas / products — differences and when to use which'),
         tool('application', 'In practice', 'check', 'How it is used in the real world'),
-        tool('example', 'Worked example', 'calc', 'Realistic numbers, every step'),
+        tool('example', 'Worked example', 'calc', 'How do I do it with numbers? Everyday numbers, one move per step'),
         tool('keyterms', 'Key terms', 'book', 'Glossary of the key terms'),
-        tool('symbols', 'Symbols', 'omega', 'Only the symbols in what the AI reads, with memory hooks'),
-        tool('logic', 'Formula logic', 'layers', 'Each formula part: role, purpose, why this form, how it was derived')),
+        tool('symbols', 'Symbols', 'omega', 'What is each letter? Only the symbols in what the AI reads, in plain words'),
+        tool('logic', 'Formula logic', 'layers', 'Why does the formula look like this? Built up piece by piece, with numbers')),
       section('Flows',
         tool('flowcash', 'Cash flows', 'chart', 'The cash flows of the operation step by step — who pays whom, when, how much and why — as a table, LaTeX and a diagram'),
         tool('reasoning', 'Chain of reasoning', 'merge', 'How the conclusion was reached: premise, evidence and numbers, causes, intermediate steps, how sure each link is — connected prose, S / M / L / XL'),
@@ -387,7 +388,11 @@ export class AIPanel {
       iconBtn('edit', 'Save as note and edit it now', () => this.app.notes.edit(null, { body: m.display, excerpt: m.excerpt || '', anchor: m.anchor })))
     const grip = floatGrip(() => ({ title: m.label || 'AI answer', answer: m.display, context: m.excerpt || '', source: `“${this.app.book?.title || ''}”`, meta: () => this.app.aiMeta?.() || {}, onNote: (md, t) => this.app.floatNote?.(null, { body: md, label: t }) }))
     const src = m.source ? h('div', { class: 'msg-src', title: 'Source of this answer' }, icon('book', 12), h('span', {}, m.source)) : null
-    m.el = h('div', { class: 'msg ai' + (m.error ? ' error' : '') }, fold, grip, src, status, body, foot)
+    // 8.15: still not clear? One tap for a simpler version or another example
+    const again = /LaTeX|Transcri|Translat/.test(m.label || '') ? null : mathOnly(h('div', { class: 'msg-again' }, h('span', { class: 'muted small' }, 'Still not clear?'),
+      h('button', { class: 'btn small', title: 'The same thing again, much simpler, with smaller numbers', onclick: () => this.#again(m, 'simpler') }, icon('feather', 13), 'Simpler'),
+      h('button', { class: 'btn small', title: 'One more example with other numbers, then a question for you', onclick: () => this.#again(m, 'another') }, icon('calc', 13), 'Another example')), m)
+    m.el = h('div', { class: 'msg ai' + (m.error ? ' error' : '') }, fold, grip, src, status, body, again, foot)
     m.el.dataset.railLabel = m.label || ''
     m.el.dataset.railIcon = Object.values(ACTIONS).find(a => a.label && (m.label || '').startsWith(a.label))?.icon || (/^Image → Text|^Transcri/.test(m.label || '') ? 'ocr' : /^Diagram/.test(m.label || '') ? 'chart' : 'message')
     m.el._answer = { remove: () => this.#removeAnswer(m), copy: () => copyText(stripPictures(m.display), 'Copied Markdown + LaTeX'), fold: () => fold.click() }
@@ -564,7 +569,7 @@ export class AIPanel {
     if (action === 'graph' || action === 'ocr' || action === 'latex' || (action === 'mathexplain' && (scope === 'lasso' ? !!this.context?.image : pdf && scope === 'page'))) return this.#visual(action, scope, extra)
     const len = NO_LENGTH.has(action) ? null : (length || settings.answerLength || 'medium')
     const tpair = action === 'translate' ? (pair || currentPair()) : null // 8.5: the language pair (Turkish first)
-    const akey = (action === 'combo' ? 'combo-' + extra.join('-') : action === 'diagram' ? 'diagram-' + (extra || 'auto') : action === 'translate' ? 'translate-' + tpair.map(x => x || 'auto').join('-') : action) + (len ? '.' + len : '')
+    const akey = (action === 'combo' ? 'combo-' + extra.join('-') : action === 'diagram' ? 'diagram-' + (extra || 'auto') : action === 'translate' ? 'translate-' + tpair.map(x => x || 'auto').join('-') : action) + (len ? '.' + len : '') + (MATH_TOOLS.has(action) || ['teach', 'intuition'].includes(action) || (action === 'explain' && scope === 'lasso' && hasMath(this.context?.text)) ? '~' + MATH_STYLE : '')
     const label = `${action === 'combo' ? extra.map(a => LENSES[a][0]).join(' + ') : action === 'diagram' ? 'Diagram — ' + (DIAGRAM_KINDS.find(k => k[0] === (extra || 'auto'))?.[1] || '') : ACTIONS[action]?.label || action} · ${this.scopeName(scope)}`
     const pin = this.#pin(scope), where = ['teach', 'memorize', 'keyformulas', 'essence', 'reasoning', ...FLOWS].includes(action) ? this.#whereInBook() : null
     await this.#exchange({
@@ -578,7 +583,7 @@ export class AIPanel {
         const { title, text } = await this.#scopeText(scope, undefined, io.status, io.signal, pin)
         if (!text?.replace(/\[(p\.|§)\s?\d+\]/g, '').trim()) throw new AIError('No text found here. Scanned PDF pages have no text layer — use More → “Transcribe page (OCR)” or “Analyze graph”.')
         const ex = action === 'translate' ? translateExtra(tpair) : action === 'define' ? (pin.ctx?.context || '') : where ? await where : extra
-        const content = [{ type: 'text', text: actionPrompt(action, scope, clip(text), ex) + (action === 'teach' ? teachLength(len) : action === 'reasoning' ? chainLength(len) : len ? lengthRule(len, prev) : '') }]
+        const content = [{ type: 'text', text: actionPrompt(action, scope, clip(text), ex) + (action === 'teach' ? teachLength(len) : action === 'reasoning' ? chainLength(len) : len ? lengthRule(len, prev, action) : '') }]
         if (scope === 'lasso' && pin.ctx?.image && !['translate', 'define'].includes(action)) content.unshift({ type: 'image', dataURL: pin.ctx.image })
         // 8.8.2: Teach me sees the page itself, so the book's figures can be redrawn and explained
         else if ((['teach', 'memorize', 'keyformulas', 'reasoning', ...FLOWS].includes(action) || (action === 'diagram' && extra === 'cashflow')) && ['page', 'section'].includes(scope) && this.app.viewer?.capturePage) { try { const img = await this.app.viewer.capturePage(pin.page); if (img) content.unshift({ type: 'image', dataURL: img }) } catch {} }
@@ -685,6 +690,17 @@ export class AIPanel {
         if (scope === 'lasso' && pin.ctx?.image) content.unshift({ type: 'image', dataURL: pin.ctx.image })
         return { content, maxTokens: len === 'xl' ? 12000 : len === 'long' ? 8000 : undefined, anchor: pin.anchor, excerpt: scope === 'lasso' ? pin.ctx?.text?.slice(0, 600) : '', followUp: true, webSearch: settings.webSearch && settings.provider === 'anthropic' && /\b(search|look up|latest|current|today|news|web)\b/i.test(q) }
       },
+    })
+  }
+
+  /** 8.15: the same answer again, simpler, or one more example of it. */
+  #again(m, kind) {
+    if (m.ctrl) return toast('This answer is still being written')
+    const name = kind === 'simpler' ? 'Simpler' : 'Another example', about = String(m.label || '').split(' · ')[0]
+    return this.#exchange({
+      display: name, label: `${name} · ${about}`, pin: { ...this.#pin(this.scope), anchor: m.anchor, source: m.source },
+      redo: () => this.#again(m, kind),
+      build: async () => ({ content: [{ type: 'text', text: `${m.excerpt ? `The passage this is about:\n<passage>\n${String(m.excerpt).slice(0, 4000)}\n</passage>\n\n` : ''}The answer I have just read:\n<answer>\n${stripPictures(m.orig ?? m.display).slice(0, 12000)}\n</answer>\n\n${AGAIN[kind]}` }], anchor: m.anchor, excerpt: m.excerpt, maxTokens: 5000 }),
     })
   }
 

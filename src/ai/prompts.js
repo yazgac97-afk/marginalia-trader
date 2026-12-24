@@ -1,5 +1,6 @@
 // Prompt library for reading tasks
 import { settings, termRule } from '../settings.js'
+import { MATH_TOOLS, PLAIN_MATH, plainTask, mathLength, hasMath } from './plainmath.js'
 
 export const ACTIONS = {
   summarize: { label: 'Summarize', icon: 'sparkles' },
@@ -115,19 +116,19 @@ export const LENSES = {
   mnemonic: ['Mnemonic story', 'a vivid, funny mnemonic story where each key item (concept, formula part, number) is a bold numbered image, then a decode table | # | Image | Stands for |'],
   chain: ['Chain story', 'a chain story (link method): each key item, in order, is a vivid image that crashes into the next ("1 → 2", "2 → 3" …), then a recall table | # | Trigger image | Item |'],
   application: ['In practice', 'how it is used in practice — concrete real-world uses (finance / trading desks where relevant), one short realistic scenario, and common practical pitfalls'],
-  example: ['Worked example', 'a fully worked numerical example with realistic numbers: inputs table, every arithmetic step in LaTeX, the result with units, and an independent check of the result'],
+  example: ['Worked example', 'one worked example in an everyday situation with easy numbers: one move per step (what we do, the calculation, what the number means), the result with its unit, and a rough check in the head'],
   simplify: ['Simply put', 'the simplest correct explanation in everyday words, with one everyday analogy'],
   keyterms: ['Key terms', 'a glossary of the key terms as used here'],
-  symbols: ['Symbols', 'a table of ONLY the symbols that appear here (none added): Symbol | Read aloud as | Meaning here | Units / domain | Remember it by (a short memory hook)'],
-  logic: ['Formula logic', 'for each formula that appears here: its parts, and for each part its role, purpose, what it expresses, why it has this form, and how it is derived; then the logic from assumptions to the full formula'],
-  decompose: ['Formula breakdown', 'take the main formula apart: each part in LaTeX, what it represents, why it is there, and the effect on the result when it increases'],
-  narrate: ['Formula explained', 'how to read the formula aloud, what it says, why it is true step by step, its assumptions and sanity checks'],
+  symbols: ['Symbols', 'a table of ONLY the symbols that appear here (none added): Symbol | Say it like this | In plain words, with an example value; then one short memory line for each symbol that is easy to forget'],
+  logic: ['Formula logic', 'why the formula looks like this: start with the simplest attempt in numbers, say what is wrong with it, add one piece at a time until the formula stands there; then one plain reason for every unusual shape (root, minus, division, square)'],
+  decompose: ['Formula breakdown', 'what each piece does to the result: for each piece its value in the example, what it is in plain words, and the result calculated again with only that piece made bigger'],
+  narrate: ['Formula explained', 'the formula said out loud as one ordinary sentence, what it tells you in an everyday situation with numbers, why it can be trusted, and when it does not work'],
 }
 
 export function comboPrompt(ids, what) {
   return `Look at ${what} from several angles. Answer with exactly these sections, in this order, each starting with a "### " heading (headings in the answer language):
 ${ids.map((id, i) => `${i + 1}. ### ${LENSES[id][0]} — ${LENSES[id][1]}.`).join('\n')}
-Keep each section focused and do not repeat content between sections. Mathematics in LaTeX.${ids.includes('diagram') ? '\n\n' + DIAGRAM_RULES : ''}`
+Keep each section focused and do not repeat content between sections. Mathematics in LaTeX.${ids.some(id => MATH_TOOLS.has(id)) ? '\n\n' + PLAIN_MATH : ''}${ids.includes('diagram') ? '\n\n' + DIAGRAM_RULES : ''}`
 }
 
 /** 8.8: how every answer is written — direct, precise, never repetitive. */
@@ -170,7 +171,7 @@ export function actionPrompt(action, scope, text, extra = '') {
     case 'arguments': return `${T}\n\nMap the arguments in ${what}:\n1. **Central thesis** (one sentence)\n2. **Supporting arguments** — for each: the claim, the evidence/reasoning given, and how strong it is\n3. **Assumptions** the author relies on (stated or unstated)\n4. **Counter-arguments** the author addresses, and ones they don't\n5. **Weak spots** — gaps, leaps or questionable evidence.`
     case 'conclusion': return `${T}\n\nWhat does ${what} conclude? State the conclusion(s) precisely, show the chain of reasoning that leads there (premises → conclusion), and note any implications or open questions the text leaves.`
     case 'brief': return `${T}\n\nTL;DR of ${what} in at most 3 sentences: (1) what it claims or does, (2) why — the key reason or mechanism, (3) what follows from it. Then one line "Key takeaway:" with the single thing to remember that the 3 sentences did not already say in those words.`
-    case 'explain': return `${T}\n\nExplain ${what} so I fully understand it — directly, in the text's own order.\n- First line: what it is about and the point it makes, in one sentence.\n- Then go idea by idea: say what each idea means in plain words and WHY it is true or why the author needs it. Define each technical term once, at first use. Unpack each reference (person, concept, formula) in one line.\n- Mathematics: every step in LaTeX, each with the reason it is allowed.\n- One concrete example, only if the text has none.\n- Do not repeat an idea; no closing summary.${extra}`
+    case 'explain': return `${T}\n\nExplain ${what} so I fully understand it — directly, in the text's own order.\n- First line: what it is about and the point it makes, in one sentence.\n- Then go idea by idea: say what each idea means in plain words and WHY it is true or why the author needs it. Define each technical term once, at first use. Unpack each reference (person, concept, formula) in one line.\n- Mathematics: every step in LaTeX, each with the reason it is allowed.\n- One concrete example, only if the text has none.\n- Do not repeat an idea; no closing summary.${extra}${hasMath(text) ? `\n\nThe text contains mathematics. For the mathematical parts:\n${PLAIN_MATH}` : ''}`
     case 'search': return `${T}\n\nI want to research this passage. Identify every reference worth looking up (names, events, works, concepts, data, claims), explain each one with background context, and check whether the claims are accurate or contested. Note anything that is uncertain.${extra}`
     case 'translate': return `${T}\n\nTranslate the text into ${extra || settings.targetLanguage}. Preserve meaning, tone, paragraphing and any LaTeX. Output only the translation, then — only if there are idioms or ambiguous terms — a short "Notes" list after a horizontal rule.`
     case 'define': return `Word or phrase: "${text}"\nContext sentence: "${extra}"\n\nGive a compact dictionary entry in Markdown:\n**${text}** /IPA/ — part of speech\n- **In this context:** meaning as used in the sentence\n- **Other senses:** (if any, max 3)\n- **Synonyms:** …\n- **Origin:** one line\n- **${settings.targetLanguage}:** translation(s)\n- **Example:** one new example sentence`
@@ -186,10 +187,9 @@ export function actionPrompt(action, scope, text, extra = '') {
     case 'questions': return `${T}\n\nWrite 8 thought-provoking discussion questions about ${what} — from comprehension to interpretation to application — each with a one-line hint of what a good answer would address.`
     case 'latex': return `Transcribe the attached ${scope === 'lasso' ? 'region' : 'page'} of a mathematics / finance book into Markdown with LaTeX, ready to paste into notes.\nRules:\n- Reproduce the text exactly, in its original language. Do not explain, summarize, correct or add anything.\n- ALL mathematics in LaTeX: $…$ inline, $$…$$ for displayed equations; multi-line derivations with \\begin{aligned}…\\end{aligned}; keep equation numbers with \\tag{n}.\n- Write every exp(…) as e^{…}, whatever is inside the brackets (exp(rT) → e^{rT}).
 - Use standard commands only (\\frac, \\sqrt, \\sum, \\int, \\mathbb{E}, \\partial, \\mathrm{d}, \\left( \\right), \\operatorname{Var}) so the result converts cleanly in OneNote and Word.\n- Headings as #/##, lists as lists, tables as Markdown tables.\n${FIGURE_RULE}\n- Mark unreadable parts as [illegible].\nOutput only the transcription.${text ? `\n\nThe PDF text layer of this area (often garbled for math, use only as a hint):\n<hint>\n${text.slice(0, 4000)}\n</hint>` : ''}`
-    case 'mathexplain': return `${text ? `${T}\n\n` : ''}Explain the mathematics ${text ? `in ${what}` : 'in the attached image'} step by step for a finance practitioner — directly, each section adding something new (no repetition between sections):\n### In words\nWhat the formula or result says, in plain language.\n### Symbols\nA table: symbol | meaning | units / domain.\n### Step by step\nThe derivation or justification, every algebra step shown in LaTeX (use \\begin{aligned}), with a short comment on each step.\n### Intuition\nThe financial / economic meaning.\n### Worked example\nPlug in realistic numbers and compute the result.\n### Watch out\nAssumptions, edge cases and common mistakes.\nIf an image is attached, read the formulas from the image rather than the text (PDF text layers garble mathematics).`
+    case 'mathexplain': return `${text ? `${T}\n\n` : ''}${plainTask('mathexplain', text ? what : 'the attached image')}`
     case 'ocr': return `Transcribe ALL the text in the attached page image exactly, preserving paragraphs, headings, lists and tables (as Markdown tables). Write mathematics in LaTeX.\n${FIGURE_RULE}\nMark unreadable parts as [illegible]. Output only the transcription.`
-    case 'symbols': return `${T}\n\n${SYMBOLS_TASK(what)}`
-    case 'logic': return `${T}\n\n${LOGIC_TASK(what)}`
+    case 'symbols': case 'logic': case 'decompose': case 'narrate': case 'example': return `${T}\n\n${plainTask(action, what)}`
     case 'mnemonic': return `${T}\n\n${MNEMONIC_TASK(what)}`
     case 'chain': return `${T}\n\n${CHAIN_TASK(what)}`
     case 'quotebook': return `<quotes>\n${text}\n</quotes>\n\nThese are passages I highlighted in this book, in reading order. Build my quote notebook: group them by theme under headings; for each quote give it in italics exactly as written, then **Why it matters** — what it means, the technique that makes it work, how it ties to the themes or the argument. End with **The line that sums up the book so far**.`
@@ -203,8 +203,8 @@ export function actionPrompt(action, scope, text, extra = '') {
     case 'dissect': case 'dissectex': case 'dissectder': case 'payoff': case 'dissectarg': return `${T}\n\n${FLOW_TASKS[action](what, extra)}`
     case 'essence': return `${T}\n\n${ESSENCE_TASK(what, extra)}`
     case 'keyformulas': return `${T}\n\n${KEYFORMULAS_TASK(what, extra)}`
-    case 'purpose': case 'compare': case 'application': case 'example':
-      return `${T}\n\nFor ${what}, give ${LENSES[action][1]}.${action === 'example' ? '' : ' Use headings, short paragraphs and tables where they help (no bullet lists). Every line specific to this text; no repetition.'}`
+    case 'purpose': case 'compare': case 'application':
+      return `${T}\n\nFor ${what}, give ${LENSES[action][1]}.${' Use headings, short paragraphs and tables where they help (no bullet lists). Every line specific to this text; no repetition.'}`
     case 'combo': return `${T}\n\n${comboPrompt(extra, what)}`
     case 'diagram': return `${T}\n\n${diagramPrompt(extra || 'auto', what)}`
     default: return `${T}\n\n${extra}`
@@ -229,7 +229,7 @@ One concrete image or scenario that makes it click, mapped part by part onto the
 ### What drives it
 The mechanism: which forces or quantities produce the result, and why the result has this shape. For a formula: why each main piece pushes the answer up or down.
 ### Tiny numbers
-The smallest numerical story that shows the behaviour (2–4 lines of arithmetic).
+The smallest numerical story that shows the behaviour: round everyday numbers, 2–4 lines, one move per line, each line followed by what it means in plain words.
 ### Move the inputs
 For the 2–4 key inputs: what happens when it rises (↑ / ↓, rough size) and WHY — one line each.
 ### Where the intuition breaks
@@ -252,8 +252,11 @@ Then for EACH formula:
 $$ <the formula exactly as in the book, same symbols> $$
 <equation number / page if visible, one line>
 
+### First with numbers
+A tiny everyday case with round numbers, one move per step, so the formula means something before you learn it.
+
 ### Take it apart
-| Piece | Read it aloud as | What it does | Why it has to be there |
+| Piece | Say it like this | What it does, in plain words |
 Go from the outside in (whole → each sub-expression → each symbol), so the formula can be rebuilt piece by piece. Pieces in LaTeX.
 
 ### Rebuild it from one idea
@@ -274,7 +277,9 @@ Finally, the drill data: ONE fenced code block with the language word drill, con
 \`\`\`drill
 [{"name":"…","where":"…","formula":"LaTeX, no $","parts":[{"part":"LaTeX","meaning":"few words"}],"hook":"the picture/pattern in one line","check":"the recall check in one line","cloze":[{"q":"the whole formula with ONE piece replaced by \\\\boxed{?}","a":"LaTeX of the hidden piece"}]}]
 \`\`\`
-2–4 cloze items per formula, each hiding a different piece — the pieces people get wrong (signs, exponents, discount factors, denominators, indices). Do not mention or explain this block in the text.`
+2–4 cloze items per formula, each hiding a different piece — the pieces people get wrong (signs, exponents, discount factors, denominators, indices). Do not mention or explain this block in the text.
+
+${PLAIN_MATH}`
 
 /** 8.8.6: the formulas of a chapter you must know — meaning, pieces, why, connections — plus the recall drill. */
 export const KEYFORMULAS_TASK = (what, where = '') => `Give me the KEY FORMULAS of ${what}: the mathematical results I must know, understand and be able to write from memory — only the important ones (usually 3–8), ranked by importance. Skip trivial restatements and intermediate algebra lines.${where ? `
@@ -285,12 +290,13 @@ Start with:
 # Key formulas: <the chapter / section name, as the book calls it>
 **In the book:** <book › chapter › section>
 
-Then for each formula, briefly and precisely (each part a short paragraph starting with its bold label — no bullets, no emoji):
+Then for each formula, briefly and in plain words (each part a short paragraph starting with its bold label — no bullets, no emoji):
 ## <N> · <its name — the book's name, or a short descriptive one> <(equation number) if any>
 $$\\boxed{<formula>}$$
-**Means:** what it says, in one sentence.
-**Pieces:** a compact table | Piece | What it is | Why it is there | — every symbol and sub-expression, in LaTeX.
-**Why it holds:** the argument behind it in 1–3 lines (no-arbitrage, definition, limit, algebra from formula k …).
+**In plain words:** what it tells you, in one everyday sentence without symbols.
+**With numbers:** a tiny everyday case with round numbers, calculated in one or two lines of LaTeX, and what the result means.
+**The letters:** | Letter | In this example | In plain words | — every symbol, in LaTeX.
+**Why it is true:** the reason in one to three plain sentences (not only its name: say what the rule means).
 **Connects to:** where it comes from and what it leads to — the other formulas of this list by number (e.g. "(2) is (1) with continuous compounding"), and earlier/later chapters if visible.
 **Use it when:** one line.
 
@@ -302,7 +308,10 @@ Finally, the recall drill data: ONE fenced code block with the language word dri
 \`\`\`drill
 [{"name":"…","where":"…","formula":"LaTeX, no $","parts":[{"part":"LaTeX","meaning":"few words"}],"hook":"a memory picture in one line","check":"a quick recall check (units, limiting case, sign)","cloze":[{"q":"the formula with ONE piece replaced by \\\\boxed{?}","a":"LaTeX of the hidden piece"}]}]
 \`\`\`
-2–3 cloze items per formula, hiding the pieces people get wrong. Do not mention or explain this block in the text.`
+2–3 cloze items per formula, hiding the pieces people get wrong. Do not mention or explain this block in the text.
+
+${PLAIN_MATH}
+(For this list the parts above replace the step pattern.)`
 
 /** 8.8.8: the whole topic compressed so it can be recalled from one sentence / one paragraph. */
 export const ESSENCE_TASK = (what, where = '') => `Compress ${what} so I can remember ALL of it from a single sentence and a single paragraph. Nothing important may be missing: what it is, what it is for, the key formula(s), how it works (the intuition), when it is used, and the trap to avoid.${where ? `
@@ -327,7 +336,6 @@ what it says in one line. (If there is a second formula that cannot be skipped, 
 
 // ---------------------------------------------------------------- 8.9.4 Flows: cash flows and dissectors
 const FLOW_HEAD = (what, where) => `${where ? `Where this is in the book: ${where}\n` : ''}If a page image is attached, read formulas and figures from the image (PDF text layers garble mathematics). Keep the book's own symbols and names. Clean Markdown: headings, short paragraphs, tables, LaTeX ($…$ inline, $$…$$ display); no emoji, no bullet lists — numbered steps instead. Write exp(…) as e^{…}.`
-const UB_RULE = 'Use \\underbrace{…}_{\\text{…}} for the labels (short labels, 1–4 words; nest a second level only where a piece is itself compound). KaTeX must render it: \\text{} for words inside math, no \\color.'
 
 export const FLOW_TASKS = {
   reasoning: (what, where) => `Reconstruct the CHAIN OF REASONING of ${what}. This is NOT a summary: rebuild the source's underlying logical and causal architecture — not only what happened or what was concluded, but why, and through which intermediate steps the conclusion was reached.
@@ -399,94 +407,13 @@ ${DIAGRAM_RULES.replace('Diagram rules:', 'Draw it as a picture following these 
 ## What it shows
 What the flows add up to (what the position replicates or hedges, what risk is left) in 2–3 sentences.`,
 
-  dissect: (what, where) => `Act as a FORMULA DISSECTOR for ${what}: take every important formula apart down to its symbols, so I can read it left to right like a sentence.
-${FLOW_HEAD(what, where)}
-${UB_RULE}
+  dissect: (what, where) => plainTask('dissect', what, { where }),
 
-For EACH formula, in book order:
-## <N> · <its name> <(equation number) if any>
-$$<the formula exactly as in the book>$$
+  dissectex: (what, where) => plainTask('dissectex', what, { where }),
 
-### Dissected
-The same formula with every piece labelled underneath, outer pieces first:
-$$<formula with \\underbrace labels>$$
-If a piece is compound, a second display that dissects that piece the same way.
+  dissectder: (what, where) => plainTask('dissectder', what, { where }),
 
-### Read it left to right
-A numbered list following the formula's own order. For each symbol or piece: $piece$ — what it is (with units), what it does to the result, and why it has to be there.
-
-### What the whole formula does
-One short paragraph: the operation it performs, in plain words.
-
-### Used on numbers
-A worked example (the book's own if there is one, otherwise realistic numbers): an inputs table, then the formula with the numbers in place, each number labelled with \\underbrace{…}_{\\text{symbol}}, then each arithmetic step in $$\\begin{aligned}…\\end{aligned}$$ with a short reason per line, the result with units, what it means, and a quick sanity check (limit case or units).`,
-
-  dissectex: (what, where) => `Act as a WORKED-EXAMPLE DISSECTOR for ${what}: show how the formulas are actually used on numbers, one move at a time. Use the book's own worked example(s); if there is none, build one realistic example from the content.
-${FLOW_HEAD(what, where)}
-${UB_RULE}
-
-# Worked example: <what is being computed>
-**In the book:** <book › chapter › section>
-
-## The question
-What is asked, in one line.
-
-## Inputs
-| Symbol | Meaning | Value | Unit |
-
-## Step by step
-Numbered steps. Each step: **what we compute and why now** → the formula → the same formula with the numbers in place, every number labelled with \\underbrace{…}_{\\text{symbol}} → the arithmetic in $$\\begin{aligned}…\\end{aligned}$$ → the intermediate result with units → what that number means.
-
-## The answer
-The result, boxed ($\\boxed{…}$), with units, and what you would DO with it.
-
-## Check it
-One independent check (another route, a limit case or units) and the most common mistake on this kind of calculation.
-
-## Try one yourself
-One similar question with different numbers; the answer inside <details><summary>Answer</summary>\n\n…\n\n</details>.`,
-
-  dissectder: (what, where) => `Act as a DERIVATION DISSECTOR for ${what}: go through the derivation or proof line by line, so no step feels like magic.
-${FLOW_HEAD(what, where)}
-${UB_RULE}
-
-# Derivation: <what is being derived>
-**In the book:** <book › chapter › section>
-**Starts from:** the assumptions / known results, in LaTeX. **Ends with:** the final result, boxed.
-
-## Line by line
-Numbered steps. Each step: the line in LaTeX; **what changed** from the previous line (mark the changed part with \\underbrace{…}_{\\text{…}}); **the rule used** (algebra, definition, no-arbitrage, expectation, limit, Itô, …); **why it is allowed here**. Fill in every step the book skips and mark it "(skipped in the book)".
-
-## The idea in one line
-What the derivation really does.
-
-## Where it can break
-The assumptions each step needed, and what goes wrong when one fails.`,
-
-  payoff: (what, where) => `Act as a PAYOFF DISSECTOR for the position, product or strategy in ${what}: each leg, its payoff, the total, and what happens in every scenario.
-${FLOW_HEAD(what, where)}
-${UB_RULE}
-
-# Payoff: <name of the position>
-**In the book:** <book › chapter › section>
-
-## The legs
-| Leg | Long / short | Instrument | Strike / price | Quantity |
-
-## Each leg's payoff
-For each leg the payoff at maturity in LaTeX, dissected with \\underbrace labels, and one line on what it does.
-
-## The total
-The total payoff (and P&L after the premium / cost) in LaTeX, simplified piece-wise by region of $S_T$ with $$\\begin{cases}…\\end{cases}$$.
-
-## Scenarios
-| $S_T$ | Leg 1 | Leg 2 | … | Total payoff | P&L | — 5–7 rows covering every region and the kinks.
-
-## Key numbers
-Break-even(s), maximum gain, maximum loss, and the view this position expresses.
-
-## The payoff picture
-${DIAGRAM_RULES.replace('Diagram rules:', 'Draw the payoff (and P&L) against $S_T$ as a picture following these rules:')}`,
+  payoff: (what, where) => plainTask('payoff', what, { where, pic: DIAGRAM_RULES.replace('Diagram rules:', 'Draw the gain or loss against $S_T$ as a picture following these rules:') }),
 
   dissectarg: (what, where) => `Act as an ARGUMENT DISSECTOR for ${what}: take the reasoning apart so the logic is visible.
 ${FLOW_HEAD(what, where)}
@@ -537,6 +464,7 @@ NUMBERS FROM THE PAGES FIRST: when the content has numbers (prices, rates, level
 Use different numbers in the example and in the question, so the question is not a copy.
 
 LAYOUT — airy and easy to scan: every labelled block (**Says:**, **Pieces:**, **Where it comes from:**, **Read it:**, **Simple numbers:**, **Remember it:**, **Check yourself:** …) starts on its own line with a blank line before it. Put a line containing only --- between parts (between formulas, between concepts) so each part stands apart. Paragraphs of at most 3 short sentences. Displayed formulas on their own line with a blank line above and below, and no punctuation after them.
+NUMBERS FIRST — wherever the content is mathematical: show the small everyday case with round numbers before the formula, one move per step, and then the formula as the same calculation with letters. Keep the same case through the whole part.
 CLARITY — say it in plain words first, then in symbols: explain what a formula means in an everyday sentence before or right after showing it; define every symbol and every technical term the first time it appears; one idea per sentence; prefer concrete ("you throw a die and get a 4") over abstract ("an outcome of the random variable"); never assume a step is obvious — show it.
 
 THE ONE RULE: every fact appears ONCE in the whole lesson. Never restate, recap, or "in other words". If a section would only repeat something already said, give it one new line or skip it. Plain, direct sentences; no filler, no emoji, no bullet lists (short paragraphs that start with a **bold label:**, numbered steps, tables). Translate headings and labels into the answer language; keep the book's own name of the topic and its terms.
@@ -569,10 +497,10 @@ For EVERY formula in the content, in book order:
 ### <N> · <its name> <(equation number) if any>
 $$\\boxed{<formula exactly as in the book>}$$
 **Says:** what it states, in plain words.
-**Pieces:** | Piece | What it is | Why it has to be there | — from the outside in, every sub-expression in LaTeX.
+**Simple numbers:** the formula used on easy numbers — plug them in step by step, one move per line in $$\\begin{aligned}…\\end{aligned}$$, so every symbol becomes a number you can see.
+**Pieces:** | Piece | What it is, in plain words | Why it has to be there | — from the outside in, every sub-expression in LaTeX.
 **Where it comes from:** the derivation or argument, every step in $$\\begin{aligned}…\\end{aligned}$$ with a short reason per step.
 **Read it:** what happens to the result when each main piece grows or shrinks, and the limiting case that makes it obvious.
-**Simple numbers:** the formula used on easy numbers — plug them in step by step in $$\\begin{aligned}…\\end{aligned}$$ so every symbol becomes a number you can see.
 **Remember it:** as described above.
 **Check yourself:** as described above (a calculation with this formula, different numbers).
 
@@ -603,27 +531,6 @@ The 2–4 mistakes people actually make with it, each "> **Mistake:** … → **
 
 ## 10 · The one thing to remember
 One sentence, as "> **Remember:** …".`
-
-export const SYMBOLS_TASK = what => `List ONLY the symbols and notation that actually appear in ${what}. Do not add any symbol that is not written there (no "related" or "usual" symbols); if a symbol appears several times, list it once.
-Use one Markdown table with these columns:
-| Symbol | Read aloud as | Meaning here | Units / domain | Remember it by |
-- Symbol in LaTeX ($…$), in the order it first appears.
-- "Meaning here" = its meaning in THIS passage. If the passage does not define it, give the standard meaning and add "(usual convention)".
-- "Remember it by" = a short, vivid memory hook for this symbol (a word association, the letter's origin, a picture, or a contrast with a similar symbol) — one line.
-After the table: **Easy-to-confuse** — 1–3 short lines on symbols in this passage that look alike or are often mixed up (skip if none).`
-
-export const LOGIC_TASK = what => `Take every formula that actually appears in ${what} (only those — do not add other formulas) and explain the logic of its parts.
-For each formula:
-1. Write the full formula in display LaTeX.
-2. Split it into its meaningful parts (terms, factors, exponents, operators, sums/integrals, subscripts that matter). For EACH part, in LaTeX, give:
-   - **Role** — what job this part does inside the formula.
-   - **Purpose** — why the formula needs it; what would go wrong without it.
-   - **What it expresses** — the quantity or idea it stands for, in plain words.
-   - **Why it has this form** — why this exact shape (why a minus, why an exponent/log, why squared, why divided by this, why this subscript).
-   - **How we got here** — the reasoning or derivation step that produces this part.
-3. **The logic, start to finish** — the chain of reasoning from the starting assumptions to the full formula, step by step in LaTeX (\\begin{aligned}).
-4. **In one sentence** — what the whole formula says.
-Translate the bold labels into the answer language.`
 
 export const MNEMONIC_TASK = what => `Create a memorable MNEMONIC STORY that makes ${what} easy to remember.
 1. **What to remember** — the key items (concepts, formulas, numbers, names), numbered, at most 10.
@@ -756,22 +663,22 @@ export const SNIP_TOOLS = [
   { id: 'reasoning', label: 'Chain of reasoning', sub: 'Premise → evidence → causes → conclusion, as connected prose (S / M / L / XL)', icon: 'merge', tokens: 3000 },
   { id: 'mechanics', label: 'Visualize the mechanics', sub: 'The cause-and-effect machine as a picture: drivers → channels → outcomes, steps, where it breaks', icon: 'share2', tokens: 10000 },
   { id: 'flowcashm', label: 'Cash flows (math only)', sub: 'Steps and LaTeX, no picture — faster', icon: 'sigma', tokens: 8000 },
-  { id: 'dissect', label: 'Formula dissector', sub: 'Every symbol labelled underneath, read left to right, then on numbers', icon: 'function', tokens: 10000 },
-  { id: 'dissectex', label: 'Worked-example dissector', sub: 'Each number labelled, each step explained', icon: 'sigma', tokens: 9000 },
-  { id: 'dissectder', label: 'Derivation dissector', sub: 'Line by line: what changed, which rule, why', icon: 'layers', tokens: 9000 },
-  { id: 'payoff', label: 'Payoff dissector', sub: 'Legs, payoff by scenario, break-even, picture', icon: 'chart', tokens: 10000 },
+  { id: 'dissect', label: 'Formula dissector', sub: 'Which piece is what? Labels, then numbers', icon: 'function', tokens: 10000 },
+  { id: 'dissectex', label: 'Worked-example dissector', sub: 'Where does every number come from?', icon: 'sigma', tokens: 9000 },
+  { id: 'dissectder', label: 'Derivation dissector', sub: 'How do we get from one line to the next?', icon: 'layers', tokens: 9000 },
+  { id: 'payoff', label: 'Payoff dissector', sub: 'How much do I gain or lose, and when?', icon: 'chart', tokens: 10000 },
   { id: 'dissectarg', label: 'Argument dissector', sub: 'Claim, steps, hidden assumptions', icon: 'message', tokens: 5000 },
   { id: 'essence', label: 'All in one paragraph', sub: 'Whole topic in a sentence + a paragraph + memory key', icon: 'target', primary: true, tokens: 4000 },
-  { id: 'keyformulas', label: 'Key formulas', sub: 'Must-know formulas: meaning, pieces, why, links', icon: 'function', tokens: 9000 },
+  { id: 'keyformulas', label: 'Key formulas', sub: 'The few you must know: plain words + numbers', icon: 'function', tokens: 9000 },
   { id: 'memorize', label: 'Memorize the formulas', sub: 'Take apart → ways to remember → recall drill', icon: 'bulb', primary: true, tokens: 12000 },
   { id: 'purpose', label: 'What is this?', sub: 'Purpose & message, fast', icon: 'target', fast: true, tokens: 1800 },
   { id: 'explain', label: 'Explain', sub: 'Step by step', icon: 'sparkles', tokens: 6000 },
   { id: 'simplify', label: 'Simplify', sub: 'Plain words', icon: 'feather', tokens: 3000 },
-  { id: 'symbols', label: 'Symbols', sub: 'Only these symbols + memory hooks', icon: 'omega', tokens: 4000 },
-  { id: 'logic', label: 'Formula logic', sub: 'Each part: role, why, how', icon: 'layers', tokens: 8000 },
-  { id: 'decompose', label: 'Formula breakdown', sub: 'Term by term', icon: 'layers', tokens: 6000 },
-  { id: 'narrate', label: 'Formula explainer', sub: 'Read it, why it holds', icon: 'message', tokens: 6000 },
-  { id: 'example', label: 'Worked example', sub: 'Real numbers, every step', icon: 'calc', tokens: 7000 },
+  { id: 'symbols', label: 'Symbols', sub: 'What is each letter? In plain words', icon: 'omega', tokens: 4000 },
+  { id: 'logic', label: 'Formula logic', sub: 'Why does it look like this? Piece by piece', icon: 'layers', tokens: 8000 },
+  { id: 'decompose', label: 'Formula breakdown', sub: 'What does each piece do to the result?', icon: 'layers', tokens: 6000 },
+  { id: 'narrate', label: 'Formula explainer', sub: 'Read it like a sentence', icon: 'message', tokens: 6000 },
+  { id: 'example', label: 'Worked example', sub: 'Everyday numbers, one move per step', icon: 'calc', tokens: 7000 },
   { id: 'intuition', label: 'Intuition', sub: 'Why it makes sense', icon: 'eye', tokens: 3500 },
   { id: 'compare', label: 'Compare (vs)', sub: 'vs related ideas', icon: 'cards', tokens: 4000 },
   { id: 'application', label: 'In practice', sub: 'Real-world use', icon: 'check', tokens: 4000 },
@@ -856,56 +763,18 @@ Keep the whole answer under 180 words.${H}`
 - Mathematics: each step in LaTeX with the reason it is allowed (\\begin{aligned} for multi-line work).
 - **Intuition** — the one mental picture that makes it click (new content, not a recap).
 - **Common pitfalls** — 1–3 specific mistakes people make with THIS content.
-- Never repeat an idea; no closing summary.${H}${extra ? `\n\nFocus: ${extra}` : ''}`
+- Never repeat an idea; no closing summary.
+
+If the area contains mathematics, for the mathematical parts:
+${PLAIN_MATH}${H}${extra ? `\n\nFocus: ${extra}` : ''}`
     case 'simplify': return `Rewrite the attached area in the simplest correct terms.
 - Short sentences, everyday words, no jargon unless defined in the same sentence. Keep every step of the logic — simplify, never distort or drop the reason.
 - Keep the key formula(s) in LaTeX, then say in words what each piece does.
 - One everyday analogy that maps exactly onto the idea (say which part maps to which).
 - End with **In one sentence:** — a fresh, exact formulation, not a copy of an earlier line.${H}`
-    case 'symbols': return `${SYMBOLS_TASK('the attached area')}${H}`
-    case 'decompose': return `Break the formula(s) in the attached area into their parts — an anatomy.
-For each formula (if there are several, start with the main one):
-1. Write the full formula in display LaTeX.
-2. **Parts** — a numbered list. For each part: the part itself in LaTeX, its name, what it represents, why it is there (its role), and what happens to the result when it increases (↑ / ↓ / depends, and why).
-3. **How the parts fit together** — build the formula up from its simplest piece, one part at a time, in LaTeX.
-4. **Special cases** — what the formula becomes when a key part is 0, 1 or tends to a limit, and what that means.
-5. **Units check** — show the units/dimensions are consistent (if applicable).${H}`
-    case 'logic': return `${LOGIC_TASK('the attached area')}${H}`
+    case 'symbols': case 'logic': case 'decompose': case 'narrate': case 'example': return `${plainTask(id, 'the attached area')}${H}`
     case 'mnemonic': return `${MNEMONIC_TASK('the content of the attached area')}${H}`
     case 'chain': return `${CHAIN_TASK('the content of the attached area')}${H}`
-    case 'narrate': return `Explain the formula(s) in the attached area like a great teacher.
-### How to read it aloud
-The formula spoken in words.
-### What it says
-The meaning in plain language.
-### Why it is true
-The derivation or reasoning step by step in LaTeX (\\begin{aligned}), one short comment per step.
-### Intuition
-The economic / financial / physical meaning.
-### Assumptions
-When it holds and when it breaks.
-### Sanity checks
-Limiting cases and quick checks that confirm it behaves sensibly.
-### Related formulas
-2–3 closely related results and how they connect.${H}`
-    case 'example': return `Make a fully worked numerical example for the formula(s) or method in the attached area.
-### Setup
-One sentence of realistic context, then a table: Input | Symbol | Value | Units. Choose realistic numbers (for finance: real-looking prices, rates, volatilities, maturities, day counts).
-### Step by step
-Substitute the numbers and compute, showing EVERY arithmetic step in LaTeX (\\begin{aligned}). Keep 6 significant digits in intermediate results.
-### Result
-The final answer with units, and what it means in practice.
-### Check
-Verify the result a second, independent way (recompute in a different order, or a rough estimate) and state that both agree. If they disagree, find and fix the error before answering.
-### What if
-Change one important input, recompute, and explain the change in the result.
-### Try it yourself
-One similar exercise with different numbers; put the answer with the key steps inside:
-<details><summary>Answer</summary>
-
-…
-
-</details>${H}`
     case 'intuition': return `${INTUITION_TASK('the attached area')}${H}`
     case 'teach': return `${TEACH_TASK('the attached area', extra)}${H}`
     case 'memorize': return `${MEMORIZE_TASK('the attached area', extra)}${H}`
@@ -929,8 +798,8 @@ One similar exercise with different numbers; put the answer with the key steps i
 // ---------------------------------------------------------------- answer length
 export const LENGTHS = [['short', 'Short'], ['medium', 'Medium'], ['long', 'Long'], ['xl', 'Extra long']]
 export const NO_LENGTH = new Set(['mechanics', 'flowcash', 'flowcashm', 'dissect', 'dissectex', 'dissectder', 'payoff', 'dissectarg', 'essence', 'memorize', 'keyformulas', 'oldwords', 'journal', 'brief', 'img2text', 'translate', 'diagram', 'latex', 'ocr', 'define'])
-export function lengthRule(len, prev) {
-  const rule = {
+export function lengthRule(len, prev, action = '') {
+  const rule = MATH_TOOLS.has(action) ? mathLength(len) : {
     short: 'LENGTH: SHORT — a concise version: only the essentials, roughly 80–150 words (tables and formulas kept minimal). No preamble.',
     medium: 'LENGTH: MEDIUM — a balanced answer, roughly 250–450 words.',
     long: 'LENGTH: LONG — a thorough, detailed answer: every step, nuance, example and edge case, up to about 1,200 words.',

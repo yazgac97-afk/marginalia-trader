@@ -2172,9 +2172,11 @@ html.spacing-compact .md .mdb + .mdb { margin-top: .2em; }
 .ans-edit-btn.on { background: var(--accent, #5b8cff); color: #fff; }
 @media (hover: none) {
   .md[data-editable] .mdb { padding-right: 0; }
-  .md[data-editable] .mdb > .mdb-tools { position: static; display: flex; flex-direction: row; width: max-content; margin: 2px 0 0 auto; border-color: transparent; background: none; }
+  /* 8.15: one + at the end of every step and section (and under the part you tap), so an answer reads without a button after each line */
+  .md[data-editable] .mdb:is(:hover, :focus-within, :last-child, :has(+ .mdb > :is(h1, h2, h3, h4, .step-h))):not(:has(> :is(h1, h2, h3, h4))) > .mdb-tools, .md[data-editable] .mdb:has(> :is(h1, h2, h3, h4)):is(:hover, :focus-within) > .mdb-tools { display: flex; }
+  .md[data-editable] .mdb > .mdb-tools { position: static; flex-direction: row; width: max-content; margin: 2px 0 0 auto; border-color: transparent; background: none; }
   .md[data-editable] .mdb-btn { width: 40px; height: 28px; border: 1px solid var(--line); color: var(--muted); }
-  .md[data-editable] .mdb + .mdb { margin-top: 2px; }
+  .md[data-editable] .mdb + .mdb { margin-top: .5em; }
   .md[data-editable] .mdb > :nth-last-child(2) { margin-bottom: 0; }
 }
 /* a formula wider than the text scrolls inside its own box; the answer itself never scrolls sideways */
@@ -2338,3 +2340,17 @@ button.title-stack:hover { background: color-mix(in srgb, var(--fg) 6%, transpar
 .pick-mark { position: absolute; pointer-events: none; z-index: 4; border-radius: 2px; background: color-mix(in srgb, var(--accent) 38%, transparent); box-shadow: -3px 0 0 0 var(--accent); }
 .pdf-root.picking, .pdf-root.picking .textLayer span { cursor: pointer; -webkit-user-select: none; user-select: none; }
 @media (max-width: 900px), (pointer: coarse) { .range-bar .btn { min-height: 44px; padding-inline: 14px; } }
+
+/* ---------------------------------------------------------------- 8.15: plain mathematics — one step, one block */
+.md .step-h { margin: 1.5em 0 .35em; }
+.md .mdb + .mdb:has(> .step-h) { margin-top: 1.35em; }
+.md[data-editable] .mdb + .mdb:has(> :is(h2, h3)) { margin-top: 1.25em; }
+.md[data-editable] .mdb:has(> :is(h2, h3)) + .mdb { margin-top: .45em; }
+.md .mdb > .step-h { margin-block: 0 .1em; }
+.md .step-h > strong { font-size: 1.03em; line-height: 1.45; }
+.md .step-n { display: inline-block; margin-right: 5px; padding: 1px 9px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-size: .86em; font-weight: 700; white-space: nowrap; }
+.msg-again { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.msg-again[hidden] { display: none; }
+.msg-again .btn { display: inline-flex; align-items: center; gap: 6px; }
+.msg.closed .msg-again, .snip-card.closed .msg-again { display: none; }
+@media (max-width: 900px), (pointer: coarse) { .msg-again .btn { min-height: 40px; } }

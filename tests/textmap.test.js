@@ -1,0 +1,28 @@
+// 8.15.0: the map of a page (columns, lines, fractions) and what lies between two places.
+import { describe, it, expect } from 'vitest'
+import { mapPage, between } from '../src/reader/textmap.js'
+const B = list => list.map(([s, x0, y0, x1, h = 10], k) => ({ k, s, x0, y0, x1, y1: y0 + h })), text = m => m.lines.map(l => l.items.map(k => m.box.get(k).s).join('|'))
+const all = m => between(m, null, null).text
+describe('reading order', () => {
+  it('lines come from top to bottom whatever the order in the file', () => { const m = mapPage(B([['third', 10, 40, 60], ['first', 10, 10, 60], ['second', 10, 25, 60]]), 200, 100); expect(text(m)).toEqual(['first', 'second', 'third']) })
+  it('a fraction is one line: main row, above, below', () => { const m = mapPage(B([['c d', 52, 27, 70], ['x =', 20, 20, 45], ['+ 1', 80, 20, 95], ['a b', 50, 13, 72], ['Before', 20, 0, 60], ['After', 20, 45, 50]]), 200, 100); expect(all(m)).toBe('Before\nx = a b c d + 1\nAfter') })
+  it('index and power belong to their letter: x_i^2 reads below, then above', () => { const m = mapPage(B([['σ', 20, 20, 27], ['2', 27.4, 17, 31, 7], ['i', 27, 25, 30, 7], ['+ w', 36, 20, 55]]), 200, 100); expect(text(m)).toEqual(['σ|i|2|+ w']) })
+  it('a small fraction after an operator reads above, then below', () => { const m = mapPage(B([['=', 20, 20, 28], ['12', 34, 25, 42, 7], ['1', 36, 17, 40, 7], ['of all', 46, 20, 80]]), 200, 100); expect(text(m)).toEqual(['=|1|12|of all']) })
+  it('limits under a sum stay with the sum', () => { const m = mapPage(B([['∑', 40, 20, 55], ['x', 58, 20, 64], ['y', 66, 20, 72], ['i=1', 41, 31, 53, 7], ['Next line of words', 10, 60, 120]]), 200, 100); expect(m.lines).toHaveLength(2) })
+  const col = (x, w, n, dy = 0) => Array.from({ length: n }, (_, i) => [`${w}${i} some words in a column`, x, 10 + i * 14 + dy, x + 120])
+  it('two columns of running text: left first, then right', () => { const L = col(10, 'L', 10), R = col(160, 'R', 10, 5), m = mapPage(B(L.flatMap((l, i) => [l, R[i]])), 300, 200); expect(text(m).map(t => t.slice(0, 2))).toEqual([...L, ...R].map(l => l[0].slice(0, 2))) })
+  it('a table keeps its rows', () => { const m = mapPage(B(Array.from({ length: 8 }, (_, i) => [[`row ${i}`, 10, 10 + i * 14, 40], [`${i}.5`, 200, 10 + i * 14, 220]]).flat()), 300, 200); expect(text(m)[3]).toBe('row 3|3.5') })
+  it('a heading over two columns comes first', () => { const m = mapPage(B([...col(160, 'R', 8, 30), ...col(10, 'L', 8, 30), ['A title that runs over both of the columns', 10, 10, 280]]), 300, 250); expect(text(m)[0]).toMatch(/^A title/); expect(text(m)[1]).toMatch(/^L0/) })
+})
+describe('the area of each piece', () => {
+  it('covers the whole page without a gap', () => {
+    const m = mapPage(B([['one two three', 30, 20, 120], ['four', 30, 40, 60], ['five', 70, 40, 100], ['x', 40, 70, 48], ['2', 48, 66, 52, 7]]), 200, 120), cells = [...m.cell.values()]
+    for (let x = 1; x < 200; x += 3) for (let y = 1; y < 120; y += 3) expect(cells.some(c => x >= c.l && x <= c.r && y >= c.t && y <= c.b), `${x},${y}`).toBe(true)
+  })
+})
+describe('between two places', () => {
+  const m = mapPage(B([['line three', 10, 40, 110], ['line one', 10, 10, 90], ['line two', 10, 25, 90]]), 200, 100)
+  it('takes part of the first and of the last line', () => { const g = between(m, { k: 1, off: 5 }, { k: 0, off: 4 }); expect(g.text).toBe('one\nline two\nline'); expect(g.rects).toHaveLength(3); expect(g.rects[0].x).toBeCloseTo((10 + 80 * 5 / 8) / 200); expect(g.rects[2].x + g.rects[2].w).toBeCloseTo((10 + 100 * .4) / 200) })
+  it('does not care which end comes first', () => expect(between(m, { k: 0, off: 4 }, { k: 1, off: 5 })).toEqual(between(m, { k: 1, off: 5 }, { k: 0, off: 4 })))
+  it('nothing selected, nothing painted', () => expect(between(m, { k: 2, off: 3 }, { k: 2, off: 3 })).toEqual({ text: '', rects: [] }))
+})

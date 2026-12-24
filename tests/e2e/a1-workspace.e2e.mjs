@@ -1,5 +1,5 @@
 // A1 · desktop workspace: zoom means one thing, panels don't shrink the text, simulator sits beside the book.
-import { test, expect, openBookAt, selectFormula, selectionVisible, openPanel, panelTab, panelSize, panelShare, settle, box, pdfPage, FORMULA, gotoPdf, isDesktop } from './helpers.mjs'
+import { test, expect, openBookAt, selectFormula, selectionVisible, openPanel, panelTab, panelSize, panelShare, settle, box, pdfPage, FORMULA, gotoPdf, isDesktop, lettersBox } from './helpers.mjs'
 
 test.beforeEach(({}, info) => { test.skip(!isDesktop(info), 'desktop layouts only') })
 const textH = page => page.locator('.textLayer span', { hasText: FORMULA }).first().evaluate(e => e.getBoundingClientRect().height)
@@ -118,7 +118,7 @@ test('A1.10 a quick hand: Search right after selecting keeps the mark; a click o
   await openBookAt(page, 9)
   await page.waitForSelector('.pdf-page[data-i="8"] .textLayer span')
   // press, drag and focus change all within the time a fast user (or a fast computer) needs
-  const span = page.locator('.textLayer span', { hasText: FORMULA }).first(), b = await span.boundingBox()
+  const span = page.locator('.textLayer span', { hasText: FORMULA }).first(), b = await lettersBox(span)
   await page.mouse.move(b.x + 1, b.y + b.height / 2); await page.mouse.down(); await page.mouse.move(b.x + b.width + 2, b.y + b.height / 2, { steps: 2 }); await page.mouse.up()
   await page.waitForFunction(() => window.marginalia.reader.lastSel?.text)
   await page.evaluate(() => { document.querySelector('button[title^="Search in book"]').click() })
@@ -128,7 +128,7 @@ test('A1.10 a quick hand: Search right after selecting keeps the mark; a click o
   const p = await page.locator('.pdf-page[data-i="8"]').boundingBox()
   await page.mouse.click(p.x + p.width / 2, p.y + Math.min(p.height, 600) * .8); await page.waitForTimeout(500)
   expect(await page.locator('.sel-keep').count()).toBe(0)
-  const c = await span.boundingBox()
+  const c = await lettersBox(span)
   await page.mouse.move(c.x + 1, c.y + c.height / 2); await page.mouse.down(); await page.mouse.move(c.x + c.width + 2, c.y + c.height / 2, { steps: 2 }); await page.mouse.up()
   await page.waitForFunction(() => !getSelection().isCollapsed); await page.waitForTimeout(300)
   await page.mouse.click(p.x + p.width / 2, p.y + Math.min(p.height, 600) * .8); await page.waitForTimeout(500)

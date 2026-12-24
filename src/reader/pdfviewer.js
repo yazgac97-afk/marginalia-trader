@@ -470,6 +470,7 @@ export class PDFViewer extends Emitter {
   #onSelChange = () => {
     clearTimeout(this._selT)
     this._selT = setTimeout(() => {
+      if (this.#press) { this.#press.wait = true; return } // the mouse is still down: the menu comes when you let go
       const sel = document.getSelection()
       if (!sel || sel.isCollapsed || !this.#root.contains(sel.anchorNode)) {
         // Lost by itself (focus moved, redraw)? Then the mark takes over. Only a tap on the page AFTER selecting lets go of it:
@@ -497,23 +498,25 @@ export class PDFViewer extends Emitter {
     s.addEventListener('mousedown', e => {
       this.#press = null
       if (e.button || e.detail > 1 || e.shiftKey || this.#pick || e.target.closest?.('button, a, input, .hl, .margin-note')) return
-      const from = this.#spotAt(e.clientX, e.clientY); if (!from) return
+      if (e.clientX - s.getBoundingClientRect().left > s.clientWidth || !e.target.closest?.('.pdf-pages, .pdf-scroll')) return // the scroll bar
+      const from = this.#spotAt(e.clientX, e.clientY) || this.#spotAt(...this.#ontoPage(e.clientX, e.clientY)); if (!from) return
       this.#press = { from, x0: e.clientX, y0: e.clientY, xy: null }
+      e.preventDefault() // or the browser goes on selecting by itself as soon as the pointer leaves the page
+      if (document.activeElement !== document.body) document.activeElement?.blur?.() // what a press on the page does anyway
       document.getSelection()?.removeAllRanges()
     })
-    s.addEventListener('selectstart', e => { if (this.#press) e.preventDefault() })
-    s.addEventListener('dragstart', e => { if (this.#press) e.preventDefault() }) // the fresh selection must not be picked up and carried away
     this._drag = e => {
       const p = this.#press; if (!p) return
       if (!(e.buttons & 1)) { this.#stopDrag(); return }
+      if (document.querySelector('.snip-layer.dragging')) { clearInterval(p.timer); this.#press = null; document.getSelection()?.removeAllRanges(); return } // held still first: this drag draws a box
       if (!p.xy && Math.hypot(e.clientX - p.x0, e.clientY - p.y0) < 3) return
       p.xy = [e.clientX, e.clientY]; this.#stretch()
       const v = s.getBoundingClientRect(), d = e.clientY < v.top + 14 ? e.clientY - v.top - 14 : e.clientY > v.bottom - 14 ? e.clientY - v.bottom + 14 : 0
-      p.speed = Math.max(-28, Math.min(28, d * .6)); if (d) p.timer ??= setInterval(() => { if (!this.#press?.speed) return; s.scrollTop += this.#press.speed; this.#stretch() }, 16); else { clearInterval(p.timer); p.timer = null }
+      p.speed = Math.max(-36, Math.min(36, d * 1.6)); if (d) p.timer ??= setInterval(() => { if (!this.#press?.speed) return; s.scrollTop += this.#press.speed; this.#stretch() }, 16); else { clearInterval(p.timer); p.timer = null }
     }
     window.addEventListener('mousemove', this._drag); window.addEventListener('mouseup', this.#stopDrag); window.addEventListener('blur', this.#stopDrag)
   }
-  #stopDrag = () => { clearInterval(this.#press?.timer); this.#press = null }
+  #stopDrag = () => { const p = this.#press; if (!p) return; clearInterval(p.timer); this.#press = null; if (p.wait) this.#onSelChange() }
   #stretch() {
     const p = this.#press, v = this.#scroll.getBoundingClientRect(), x = Math.max(v.left + 2, Math.min(v.left + this.#scroll.clientWidth - 2, p.xy[0])), y = Math.max(v.top + 2, Math.min(v.top + this.#scroll.clientHeight - 2, p.xy[1]))
     const to = this.#spotAt(x, y) || this.#spotAt(...this.#ontoPage(x, y)); if (!to) return

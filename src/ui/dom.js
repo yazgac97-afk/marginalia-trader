@@ -160,6 +160,8 @@ export function renderMarkdown(src = '') {
     .replace(/(^|[^\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\d)/g, (_, pre, t) => pre + stash(t, false))
     .replace(/\u0001/g, '$')
   let html = DOMPurify.sanitize(marked.parse(s, { breaks: true, gfm: true }))
+  // 8.15: "**Step 1 · what we do**" (any language) → a step you can see at a glance
+  html = html.replace(/<p>\s*<strong>\s*([\p{L}]{2,14}\s\d{1,2})\s*[·:.–—-]\s*/gu, '<p class="step-h"><strong><span class="step-n">$1</span> ')
   html = html.replace(/%%MATH(\d+)%%/g, (_, i) => {
     const { tex, display } = math[+i]
     try { return katex.renderToString(tex, { displayMode: display, throwOnError: false, output: 'htmlAndMathml' }) }

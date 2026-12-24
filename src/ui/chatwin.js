@@ -150,7 +150,7 @@ export class ChatWindow {
     if (id === 'images') return openImageFinder({ text: this.text, context: this.opts.context || this.opts.source || '', onNote: this.opts.onNote })
     const extra = id === 'translate' ? translateExtra() : id === 'define' ? (this.opts.context || '') : ''
     const len = NO_LENGTH.has(id) || ['define', 'translate'].includes(id) ? null : this.len
-    const body = actionPrompt(id, 'selection', this.text, extra) + (len ? lengthRule(len) : '')
+    const body = actionPrompt(id, 'selection', this.text, extra) + (len ? lengthRule(len, null, id) : '')
     const first = !this.msgs.length
     const done = this.#send(first ? this.#firstContent(this.#seed() + body) : `Now do this for the same selected text:\n${body.replace(/^<text>[\s\S]*?<\/text>\n\n/, '')}`, `${LABEL(id)}${id === 'translate' ? ` ${pairLabel(currentPair())}` : ''}`, len)
     if (id === 'define' && this.text.split(/\s+/).length <= 4 && settings.saveWords !== false) done.then(async () => {
