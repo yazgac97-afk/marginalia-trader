@@ -42,11 +42,18 @@ function rowsOf(bs) {
   return rows.map(r => ({ ...r, ...hull(r.bs.filter(b => hgt(b) >= hgt(r.ref) * 0.75)), all: hull(r.bs) }))
 }
 
+/** Does a small piece stand right above or below a big operator (∑, ∏, ∫) of a row? */
+const limit = (b, m) => m.bs.some(c => {
+  const at = c.s.trimEnd().search(/[∑∏∫⋃⋂]/), h = hgt(c); if (at < 0 || hgt(b) > h * 0.82) return false
+  const n = c.s.trimEnd().length, x0 = at === 0 ? c.x0 : at === n - 1 ? c.x1 - h * 1.5 : c.x0 + wid(c) * at / n - h * 0.4, x1 = n === 1 ? c.x1 : x0 + h * 1.6
+  return cx(b) > x0 - h * 0.3 && cx(b) < x1 + h * 0.3
+})
 /** Rows that belong to one line: the top and the bottom of a fraction, and limits under a sum. Returns [{ main, up, down }]. */
 function linesOf(bs) {
   const rows = rowsOf(bs).sort((a, b) => cy(a.ref) - cy(b.ref)), used = new Set(), out = []
-  const apart = (m, r) => r.bs.reduce((s, b) => s + m.bs.reduce((t, c) => t + Math.max(0, hOver(b, c)), 0), 0) < 0.15 * r.bs.reduce((s, b) => s + wid(b), 0) + 0.01
-  const touches = (m, r) => { const v = vOver(m.ref, r.ref) / Math.min(hgt(m.ref), hgt(r.ref)); return v >= 0.06 && v < 0.62 }
+  const apart = (m, r) => { const bs = r.bs.filter(b => !limit(b, m)); return bs.reduce((s, b) => s + m.bs.reduce((t, c) => t + Math.max(0, hOver(b, c)), 0), 0) < 0.15 * bs.reduce((s, b) => s + wid(b), 0) + 0.01 }
+  const lead = (m, r) => r.bs.filter(b => !limit(b, m)).reduce((x, b) => !x || hgt(b) > hgt(x) * 1.05 ? b : x, null) || r.ref // the limits of a sum do not say where its row stands
+  const touches = (m, r) => { const q = lead(m, r), v = vOver(m.ref, q) / Math.min(hgt(m.ref), hgt(q)); return v >= 0.06 && v < 0.62 }
   rows.forEach((m, i) => { // a fraction: one row half above, one row half below, both standing where the middle row has a gap
     if (used.has(m)) return
     const near = rows.slice(Math.max(0, i - 3), i + 4).filter(r => r !== m && !used.has(r) && touches(m, r) && apart(m, r) && words(r.bs) < 5)
@@ -59,7 +66,7 @@ function linesOf(bs) {
   // limits of a sum, labels under a brace: a short row in small letters right above or below a line
   for (const s of [...out]) {
     if (s.up.length || s.down.length || words(s.main.bs) > 2) continue
-    const host = out.filter(l => l !== s && l.main.bs.length > 1 && hgt(s.main.ref) < hgt(l.main.ref) * 0.82 && wid(s.main.all) < 0.5 * wid(l.main.all)
+    const host = out.filter(l => l !== s && l.main.bs.length > 1 && hgt(s.main.ref) < hgt(l.main.ref) * 0.82 && (wid(s.main.all) < 0.5 * wid(l.main.all) || s.main.bs.every(b => limit(b, l.main)))
       && s.main.all.x0 >= l.main.all.x0 - hgt(l.main.ref) && s.main.all.x1 <= l.main.all.x1 + hgt(l.main.ref)
       && -vOver(s.main.ref, l.main.ref) < hgt(l.main.ref) * 0.45).sort((a, b) => vOver(s.main.ref, b.main.ref) - vOver(s.main.ref, a.main.ref))[0]
     if (!host) continue
@@ -233,17 +240,15 @@ export function between(map, from, to, xAt = null, skip = null) {
 /** No spot is painted twice (that would be a darker patch): the narrower of two overlapping strips gives up what the wider one already covers. */
 function apart(rects) {
   const done = []
-  for (const r of [...rects].sort((a, b) => b.w - a.w)) {
-    let t = r.y, b = r.y + r.h
+  for (const r of rects.map((r, i) => ({ ...r, i })).sort((a, b) => b.w - a.w)) {
+    let free = [[r.y, r.y + r.h]]
     for (const o of done) {
       if (r.x < o.x - r.w * 0.03 || r.x + r.w > o.x + o.w + r.w * 0.03) continue
-      const ot = o.y, ob = o.y + o.h; if (ob <= t || ot >= b) continue
-      if (ot <= t && ob >= b) { b = t; break }
-      if (ot <= t) t = ob; else if (ob >= b) b = ot
+      free = free.flatMap(([t, b]) => o.y + o.h <= t || o.y >= b ? [[t, b]] : [[t, o.y], [o.y + o.h, b]].filter(([t, b]) => b - t > r.h * 0.12))
     }
-    if (b - t > r.h * 0.12) done.push({ ...r, y: t, h: b - t, i: rects.indexOf(r) })
+    for (const [t, b] of free) done.push({ ...r, y: t, h: b - t })
   }
-  return done.sort((a, b) => a.i - b.i).map(({ i, ...r }) => r)
+  return done.sort((a, b) => a.i - b.i || a.y - b.y).map(({ i, ...r }) => r)
 }
 
 /** The pieces of a pdf.js text content as boxes, in page units (scale 1). Same order and count as the elements of the text layer. */

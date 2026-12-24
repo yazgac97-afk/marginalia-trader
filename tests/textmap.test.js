@@ -9,6 +9,11 @@ describe('reading order', () => {
   it('index and power belong to their letter: x_i^2 reads below, then above', () => { const m = mapPage(B([['σ', 20, 20, 27], ['2', 27.4, 17, 31, 7], ['i', 27, 25, 30, 7], ['+ w', 36, 20, 55]]), 200, 100); expect(text(m)).toEqual(['σ|i|2|+ w']) })
   it('a small fraction after an operator reads above, then below', () => { const m = mapPage(B([['=', 20, 20, 28], ['12', 34, 25, 42, 7], ['1', 36, 17, 40, 7], ['of all', 46, 20, 80]]), 200, 100); expect(text(m)).toEqual(['=|1|12|of all']) })
   it('limits under a sum stay with the sum', () => { const m = mapPage(B([['∑', 40, 20, 55], ['x', 58, 20, 64], ['y', 66, 20, 72], ['i=1', 41, 31, 53, 7], ['Next line of words', 10, 60, 120]]), 200, 100); expect(m.lines).toHaveLength(2) })
+  it('a fraction in front of a sum with limits is still one line', () => {
+    const m = mapPage(B([['draws with mean', 20, 40, 100], ['1', 112, 33, 117], ['n', 126, 30, 131, 7], ['n', 112, 48, 118], ['i=1', 122, 53, 135, 7], ['∑', 120, 40, 136], ['X', 138, 40, 146], ['A line of words below it', 20, 80, 150]]), 200, 120)
+    expect(text(m)).toEqual(['draws with mean|1|n|∑|n|i=1|X', 'A line of words below it'])
+  })
+  it('several sums: their limits stay with them', () => { const m = mapPage(B([['Loss =', 20, 20, 50], ['∑', 54, 20, 68], ['(y - z) +', 70, 20, 115], ['∑', 118, 20, 132], ['b', 134, 20, 140], ['i', 59, 32, 63, 7], ['j', 123, 32, 127, 7]]), 200, 60); expect(m.lines).toHaveLength(1) })
   const col = (x, w, n, dy = 0) => Array.from({ length: n }, (_, i) => [`${w}${i} some words in a column`, x, 10 + i * 14 + dy, x + 120])
   it('two columns of running text: left first, then right', () => { const L = col(10, 'L', 10), R = col(160, 'R', 10, 5), m = mapPage(B(L.flatMap((l, i) => [l, R[i]])), 300, 200); expect(text(m).map(t => t.slice(0, 2))).toEqual([...L, ...R].map(l => l[0].slice(0, 2))) })
   it('a table keeps its rows', () => { const m = mapPage(B(Array.from({ length: 8 }, (_, i) => [[`row ${i}`, 10, 10 + i * 14, 40], [`${i}.5`, 200, 10 + i * 14, 220]]).flat()), 300, 200); expect(text(m)[3]).toBe('row 3|3.5') })
@@ -42,6 +47,12 @@ describe('no spot is painted twice', () => {
     const m = mapPage(B([['A line of ordinary words over the page', 10, 20, 190], ['more words', 10, 34, 60], ['√', 62, 26, 68, 14], ['n and so on', 70, 34, 130]]), 200, 100), { rects } = between(m, null, null)
     for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.001) expect(Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)).toBeLessThan(0.0001)
     expect(Math.min(...rects.map(r => r.y))).toBeCloseTo(0.2); expect(Math.max(...rects.map(r => r.y + r.h))).toBeCloseTo(0.44)
+  })
+})
+describe('a tall narrow strip across a wide one', () => {
+  it('is cut into the part above and the part below', () => {
+    const m = mapPage(B([['one long line of words over the page', 10, 40, 190], ['∣', 100, 30, 104, 30]]), 200, 100), { rects } = between(m, null, null)
+    for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.001) expect(Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)).toBeLessThan(0.0001)
   })
 })
 describe('the root sign', () => {

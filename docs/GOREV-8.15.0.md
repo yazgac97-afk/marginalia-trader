@@ -31,11 +31,13 @@ Seçimler bilerek özensiz yapıldı: kelimenin biraz üstünden, sol kenardan, 
 
 İki satırın tam arasında bırakınca, hangi satıra yakınsa o alınır; bu bir sıçrama değil.
 
-**Tanıtım resimlerini hazırlarken gördüğüm ve düzelttiğim üç ayrıntı:**
+**Tanıtım resimlerini hazırlarken gördüğüm ve düzelttiğim ayrıntılar:**
 
 - Uzun aralıkta her sayfanın üst başlığı ve sayfa numarası da boyanıyordu. Artık metne dahil değil.
 - Üst üste binen parçalar daha koyu lekeler bırakıyordu. Artık her yer tek ton.
 - Kök işareti (√) bir üst satıra taşan küçük bir leke yapıyordu. Artık kendi satırında.
+- Toplam işareti (∑) önündeki kesir ve üstündeki, altındaki harfler ayrı satır sanılıyordu. Artık formül tek parça seçiliyor. Beş kitabın 11.000'den fazla satırını eskisiyle karşılaştırdım; değişen her satır yalnızca bu tür formüllerdi.
+- “Worked example” düğmesinin adı masaüstünde “Worked exam…” diye kesiliyordu. Artık tam okunuyor.
 
 **Neden:** Tarayıcı seçimi sayfada göründüğü yere göre değil, PDF dosyasındaki sıraya göre yapıyor. Harflerin arası ve kenarlar da "hiçbir yere" ait değil; oraya basınca seçim sayfanın başından başlıyor. 8.14'te yalnızca satır sonu düzeltilmişti.
 

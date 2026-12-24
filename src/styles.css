@@ -1754,6 +1754,7 @@ div.cite { display: flex; flex-direction: column; gap: 10px; }
 .src-chip svg { flex: none; }
 .ai-quick { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 6px 0 4px; }
 .ai-quick .ai-tool { justify-content: center; }
+.ai-quick > .ai-tool > span { white-space: normal; line-height: 1.15; } /* 8.15: 'Worked example' on two lines instead of 'Worked exam…' */
 .ai-tool-search-row { margin: 6px 0; }
 .ai-tool-search-row[hidden] { display: none; }
 .ai-tool-search { width: 100%; height: 34px; font-size: 13px; }
