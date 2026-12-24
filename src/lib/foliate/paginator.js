@@ -283,7 +283,8 @@ class View {
         })
     }
     render(layout) {
-        if (!layout) return
+        // Marginalia 8.15: a resize while the chapter is still loading (no body yet); load() renders it when it is there
+        if (!layout || !this.document?.body) return
         this.#column = layout.flow !== 'scrolled'
         this.#layout = layout
         if (this.#column) this.columnize(layout)

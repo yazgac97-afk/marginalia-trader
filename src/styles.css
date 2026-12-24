@@ -129,8 +129,10 @@ select.input { padding-right: 6px; }
 .pdf-root.sepia .pdf-page canvas { mix-blend-mode: multiply; }
 .pdf-root.dark .pdf-page { background: var(--page-bg); box-shadow: 0 2px 12px rgba(0,0,0,.35); }
 .pdf-root.dark .pdf-page canvas { filter: invert(.88) hue-rotate(180deg) brightness(1.05) contrast(.95); }
-.pdf-root .textLayer ::selection { background: rgba(0, 110, 255, .3); }
-.pdf-root .textLayer span.search-hit { background: rgba(245, 196, 0, .5); background-clip: content-box; } /* 8.15: only the letters, not the space that belongs to them */
+/* 8.15: the colour is solid and the layer is see-through, so pieces that touch or overlap never make darker spots (.99: a fully solid colour is thinned by the browser) */
+.pdf-root .textLayer { opacity: .3; } .pdf-root .textLayer:has(.search-hit) { opacity: .5; }
+.pdf-root .textLayer ::selection { background: rgba(0, 110, 255, .99); }
+.pdf-root .textLayer span.search-hit { background: rgb(245, 196, 0); background-clip: content-box; } /* 8.15: only the letters, not the space that belongs to them */
 .hl-layer { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .hl { position: absolute; border-radius: 2px; mix-blend-mode: multiply; pointer-events: auto; cursor: pointer; opacity: .42; }
 .pdf-root.dark .hl { mix-blend-mode: screen; opacity: .35; }

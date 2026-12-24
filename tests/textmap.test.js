@@ -1,6 +1,6 @@
 // 8.15.0: the map of a page (columns, lines, fractions) and what lies between two places.
 import { describe, it, expect } from 'vitest'
-import { mapPage, between } from '../src/reader/textmap.js'
+import { mapPage, between, running, boxesOf } from '../src/reader/textmap.js'
 const B = list => list.map(([s, x0, y0, x1, h = 10], k) => ({ k, s, x0, y0, x1, y1: y0 + h })), text = m => m.lines.map(l => l.items.map(k => m.box.get(k).s).join('|'))
 const all = m => between(m, null, null).text
 describe('reading order', () => {
@@ -25,4 +25,31 @@ describe('between two places', () => {
   it('takes part of the first and of the last line', () => { const g = between(m, { k: 1, off: 5 }, { k: 0, off: 4 }); expect(g.text).toBe('one\nline two\nline'); expect(g.rects).toHaveLength(3); expect(g.rects[0].x).toBeCloseTo((10 + 80 * 5 / 8) / 200); expect(g.rects[2].x + g.rects[2].w).toBeCloseTo((10 + 100 * .4) / 200) })
   it('does not care which end comes first', () => expect(between(m, { k: 0, off: 4 }, { k: 1, off: 5 })).toEqual(between(m, { k: 1, off: 5 }, { k: 0, off: 4 })))
   it('nothing selected, nothing painted', () => expect(between(m, { k: 2, off: 3 }, { k: 2, off: 3 })).toEqual({ text: '', rects: [] }))
+})
+describe('running heads', () => {
+  const pg = (n, ch = 'Foundations of Probability', first = `Text of page ${n} starts here`) => mapPage(B([['Fundamentals of Probability', 20, 10, 150], [ch, 200, 10, 320], [first, 20, 60, 180], [`and goes on ${n}`, 20, 80, 120], [String(n), 190, 480, 200]]), 400, 500)
+  const left = (m, near) => between(m, null, null, null, running(m, near)).text
+  it('head and page number are left out, also when the chapter name on the right changes', () => { expect(left(pg(4), [{ d: 1, map: pg(5) }])).toBe('Text of page 4 starts here\nand goes on 4'); expect(left(pg(4), [{ d: 1, map: pg(5, 'Another chapter') }])).toBe('Text of page 4 starts here\nand goes on 4') })
+  it('a page number with the chapter name in one line', () => { const p = n => mapPage(B([[`${n} · Chapter One`, 20, 10, 100], [`body ${n}`, 20, 60, 90]]), 400, 500); expect(left(p(7), [{ d: -1, map: p(6) }])).toBe('body 7') })
+  it('text and numbers that only look alike stay', () => {
+    const t = (n, s) => mapPage(B([[s, 20, 40, 100], [`x${n}`, 20, 90, 60], [`z${n}`, 20, 300, 60]]), 400, 500)
+    expect(left(t(1, 'G01x01 plain text'), [{ d: 1, map: t(2, 'G02x01 plain text') }])).toContain('G01x01'); expect(left(t(1, '120'), [{ d: 1, map: t(2, '135') }])).toContain('120'); expect(left(t(1, 'The same words'), [{ d: 1, map: t(2, 'Other words') }])).toContain('The same words')
+  })
+  it('a passage that begins in the head keeps it', () => { const m = pg(4); expect(between(m, { k: 0, off: 0 }, null, null, running(m, [{ d: 1, map: pg(5) }])).text).toMatch(/^Fundamentals/) })
+})
+describe('no spot is painted twice', () => {
+  it('a tall root sign reaching into the line above gives way; ordinary lines stay whole', () => {
+    const m = mapPage(B([['A line of ordinary words over the page', 10, 20, 190], ['more words', 10, 34, 60], ['√', 62, 26, 68, 14], ['n and so on', 70, 34, 130]]), 200, 100), { rects } = between(m, null, null)
+    for (const [i, a] of rects.entries()) for (const b of rects.slice(i + 1)) if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0.001) expect(Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)).toBeLessThan(0.0001)
+    expect(Math.min(...rects.map(r => r.y))).toBeCloseTo(0.2); expect(Math.max(...rects.map(r => r.y + r.h))).toBeCloseTo(0.44)
+  })
+})
+describe('the root sign', () => {
+  const it2 = (str, x, y, width) => ({ str, transform: [10, 0, 0, 10, x, y], width, fontName: 'f' }), vp = { transform: [1, 0, 0, -1, 0, 200] }
+  const page = [it2('the line above it, quite long', 20, 114, 150), it2('grows with', 20, 100, 50), it2('√', 74, 107.5, 8), it2('n', 82, 100, 6), it2(': slowly', 88, 100, 40)]
+  it('stands in its own line, although the file puts it higher', () => {
+    const m = mapPage(boxesOf({ items: page, styles: { f: { ascent: 0.8, descent: -0.2 } } }, vp), 300, 200); expect(text(m)).toEqual(['the line above it, quite long', 'grows with|√|n|: slowly'])
+    const g = between(m, { k: 1, off: 0 }, { k: 4, off: 8 }); expect(g.rects).toHaveLength(1); expect(g.rects[0].h * 200).toBeCloseTo(10)
+  })
+  it('a root sign that already stands right is left alone', () => { const b = boxesOf({ items: [it2('√', 74, 100, 8), it2('n', 82, 100, 6)] }, vp); expect(b[0].dy).toBeUndefined(); expect(b[0].y0).toBe(b[1].y0) })
 })

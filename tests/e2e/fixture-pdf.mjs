@@ -74,6 +74,6 @@ export async function makeHardBook() {
   for (const k of [13, 2, 22, 7, 19, 0, 23, 5, 11, 17, 3, 21, 9, 15, 1, 20, 6, 12, 18, 4, 8, 14, 10, 16]) draw[k]()
   const p2 = doc.addPage([W, H])
   for (let k = 1; k <= 30; k++) for (const [s, x] of [['L', 60], ['R', 315]]) p2.drawText(`${s}${two(k)} words of the ${s === 'L' ? 'left' : 'right'} column go on`, { x, y: 770 - k * 16 - (s === 'R' ? 5 : 0), size: 11, font })
-  for (let n = 3; n <= 14; n++) { const p = doc.addPage([W, H]); for (let k = 1; k <= 25; k++) p.drawText(`G${two(n)}x${two(k)} plain text on page ${n} line ${k} with some more words`, { x: 70, y: 780 - k * 24, size: 12, font }) }
+  for (let n = 3; n <= 14; n++) { const p = doc.addPage([W, H]); p.drawText('RUNNINGHEAD Hard to select', { x: 70, y: 805, size: 10, font }); p.drawText(String(n), { x: 290, y: 30, size: 10, font }); for (let k = 1; k <= 25; k++) p.drawText(`G${two(n)}x${two(k)} plain text on page ${n} line ${k} with some more words`, { x: 70, y: 780 - k * 24, size: 12, font }) }
   return Buffer.from(await doc.save({ useObjectStreams: false }))
 }

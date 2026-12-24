@@ -6,7 +6,7 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import './pdf-textlayer.css'
 import { Emitter, rectInPolygon, bboxOf, intersects, canvasToDataURL } from './emitter.js'
 import { TRADERMATH } from '../edition.js'
-import { mapPage, boxesOf, between } from './textmap.js'
+import { mapPage, boxesOf, between, running } from './textmap.js'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -566,7 +566,7 @@ export class PDFViewer extends Emitter {
       const b = bs[k], x = parseFloat(d.style.left) / 100 * W, y = parseFloat(d.style.top) / 100 * H, h = b ? b.y1 - b.y0 : 0
       d._k = k; d._p = i
       if (!b || b.rot || !d.style.left.endsWith('%') || !d.style.top.endsWith('%')) return
-      b.x1 += x - b.x0; b.x0 = x; b.y0 = y; b.y1 = y + h
+      b.x1 += x - b.x0; b.x0 = x; b.y0 = y + (b.dy || 0); b.y1 = b.y0 + h
     })
     const map = mapPage(bs, W, H), m = parseFloat(root.style.getPropertyValue('--min-font-size')) || 1, frag = document.createDocumentFragment()
     for (const k of [...map.seq, ...map.rest]) {
@@ -576,7 +576,7 @@ export class PDFViewer extends Emitter {
         const sx = (parseFloat(d.style.getPropertyValue('--scale-x')) || 1) / m, l = (b.x0 - c.l) * s, t = (b.y0 - c.t) * s
         const over = 1 // neighbours overlap by a pixel, so rounding can never leave a crack between them
         d.style.padding = `${t * m}px ${((c.r - b.x1) * s + over) / sx}px ${((c.b - b.y1) * s + over) * m}px ${l / sx}px`
-        d.style.margin = `${-t}px 0 0 ${-l}px`
+        d.style.margin = `${(b.dy || 0) * s - t}px 0 0 ${-l}px`
       }
       frag.append(d)
     }
@@ -609,7 +609,8 @@ export class PDFViewer extends Emitter {
     const texts = [], rects = []
     for (let p = a.p; p <= z.p; p++) {
       const m = this.#maps.get(p); if (!m) continue
-      const got = between(m.map, p === a.p ? a : null, p === z.p ? z : null, (k, off) => this.#xOf(p, k, off))
+      const near = a.p === z.p ? [] : [1, -1, 2, -2].map(d => ({ d, map: map(p + d) })).filter(o => o.map) // over several pages: without running heads and page numbers
+      const got = between(m.map, p === a.p ? a : null, p === z.p ? z : null, (k, off) => this.#xOf(p, k, off), near.length ? running(m.map, near) : null)
       if (got.text) texts.push(got.text)
       rects.push(...got.rects.map(r => ({ p, ...r })))
     }

@@ -16,8 +16,8 @@ test('D2.1 two clicks on one page select everything between them and open the us
 })
 test('D2.2 over ten pages, also clicked in the wrong order; the highlight covers every page', async ({ page }, info) => {
   await open(page, 13); await start(page); await click(page, info, 'G13x02'); await gotoPdf(page, 3); await click(page, info, 'G03x24')
-  const s = await sel(page), t = s.text.match(/G\d\dx\d\d/g); expect(t[0]).toBe('G03x24'); expect(t.at(-1)).toBe('G13x02'); expect(t).toHaveLength(2 + 9 * 25 + 2); expect([...new Set(s.anchor.rects.map(r => r.p))]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
-  await page.locator('.sel-popup .sp-hl').click(); await gotoPdf(page, 8); await expect(page.locator('.pdf-page[data-i="7"] .hl')).toHaveCount(25)
+  const s = await sel(page), t = s.text.match(/G\d\dx\d\d/g); expect(t[0]).toBe('G03x24'); expect(t.at(-1)).toBe('G13x02'); expect(t).toHaveLength(2 + 9 * 25 + 2); expect(s.text, 'running heads are not part of the text').not.toContain('RUNNINGHEAD'); expect([...new Set(s.anchor.rects.map(r => r.p))]).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+  await page.locator('.sel-popup .sp-hl').click(); await gotoPdf(page, 8); await expect(page.locator('.pdf-page[data-i="7"] .hl')).toHaveCount(25) // 25 lines, not the head or the page number
 })
 test('D2.3 Explain gets exactly the range', async ({ page, ai }, info) => {
   await open(page); await start(page); await click(page, info, 'G03x20'); await gotoPdf(page, 4); await click(page, info, 'G04x03'); await sel(page)

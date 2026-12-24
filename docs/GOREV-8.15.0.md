@@ -29,6 +29,14 @@ Ayrıca yeni sürümün tanıtımını istedi.
 
 Seçimler bilerek özensiz yapıldı: kelimenin biraz üstünden, sol kenardan, iki satır arasından, satır sonunu geçerek ve aşağıdan yukarı. 8.14.0'da boyanan yer, seçilen yerden 900 px uzakta olabiliyordu.
 
+İki satırın tam arasında bırakınca, hangi satıra yakınsa o alınır; bu bir sıçrama değil.
+
+**Tanıtım resimlerini hazırlarken gördüğüm ve düzelttiğim üç ayrıntı:**
+
+- Uzun aralıkta her sayfanın üst başlığı ve sayfa numarası da boyanıyordu. Artık metne dahil değil.
+- Üst üste binen parçalar daha koyu lekeler bırakıyordu. Artık her yer tek ton.
+- Kök işareti (√) bir üst satıra taşan küçük bir leke yapıyordu. Artık kendi satırında.
+
 **Neden:** Tarayıcı seçimi sayfada göründüğü yere göre değil, PDF dosyasındaki sıraya göre yapıyor. Harflerin arası ve kenarlar da "hiçbir yere" ait değil; oraya basınca seçim sayfanın başından başlıyor. 8.14'te yalnızca satır sonu düzeltilmişti.
 
 **Yapılacak:** Her sayfa için "ne nerede görünüyor" haritası çıkar (satırlar, sütunlar, kesirler). Metin katmanını bu sıraya diz ve boşlukları en yakın satıra ait yap. Vurguyu yalnızca harflerin kendisinden hesapla.

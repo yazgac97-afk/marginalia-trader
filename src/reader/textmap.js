@@ -176,14 +176,38 @@ export function mapPage(boxes, W, H) {
   return { W, H, lines: out, seq, at, cell, box: byK, rest: boxes.filter(b => !at.has(b.k)).map(b => b.k) }
 }
 
+/**
+ * Running heads, running feet and page numbers: lines at the edge of a page that stand in the same place on a page nearby.
+ * near: [{ map, d }], d = how many pages away. Returns a Set of lines of map. A passage over several pages leaves them out.
+ */
+export function running(map, near) {
+  const out = new Set(), lines = m => { const l = m.lines.filter(l => l.items.some(k => ink(m.box.get(k)))).sort((a, b) => a.y0 - b.y0); return [...new Set([...l.slice(0, 2).filter(l => l.y1 < m.H * 0.14), ...l.slice(-2).filter(l => l.y0 > m.H * 0.86)])] }
+  const read = (m, l) => l.items.map(k => m.box.get(k).s).join(' ').replace(/\s+/g, ' ').trim(), letters = s => (s.match(/\p{L}/gu) || []).length
+  const bare = s => s.replace(/^[\d\s·|–—-]+|[\d\s·|–—-]+$/g, '') // "4 · Chapter One" and "5 · Chapter One" are the same head
+  for (const l of lines(map)) {
+    const t = read(map, l), no = /^[\s·|–—-]*(\d{1,4})[\s·|–—-]*$/.exec(t), pieces = l.items.map(k => map.box.get(k)).filter(b => letters(b.s) >= 8)
+    for (const { map: o, d } of near) {
+      const same = lines(o).some(q => {
+        if (Math.abs((q.y0 + q.y1) / 2 / o.H - (l.y0 + l.y1) / 2 / map.H) > 0.008) return false
+        const u = read(o, q), n = /^[\s·|–—-]*(\d{1,4})[\s·|–—-]*$/.exec(u)
+        if (no || n) return !!(no && n) && +n[1] - +no[1] === d
+        return (letters(bare(t)) >= 3 && bare(t) === bare(u)) || pieces.some(b => q.items.some(k => { const c = o.box.get(k); return c.s.trim() === b.s.trim() && Math.abs(c.x0 - b.x0) < 2 }))
+      })
+      if (same) { out.add(l); break }
+    }
+  }
+  return out
+}
+
 /** Is a space missing between two neighbours of one line? */
 const gapBetween = (a, b) => { const g = Math.max(b.x0 - a.x1, a.x0 - b.x1); return !/\s$/.test(a.s) && !/^\s/.test(b.s) && (g > 0.16 * Math.min(hgt(a), hgt(b)) || hOver(a, b) > 0.5 * Math.min(wid(a), wid(b))) }
 
 /**
  * Everything between two places of one page. from / to: { k, off } (piece, character) or null for the start / end of the page.
  * xAt(k, off) → x of that character. Returns { text, rects } with rects as fractions of the page, one per line.
+ * skip: lines to leave out (running heads), unless the passage begins or ends in them.
  */
-export function between(map, from, to, xAt = null) {
+export function between(map, from, to, xAt = null, skip = null) {
   const x = (k, off) => { const b = map.box.get(k); return xAt?.(k, off) ?? b.x0 + (b.x1 - b.x0) * (b.s.length ? off / b.s.length : 0) }
   let a = from ? map.at.get(from.k) : 0, z = to ? map.at.get(to.k) : map.seq.length - 1
   if (a == null || z == null) return { text: '', rects: [] }
@@ -191,6 +215,7 @@ export function between(map, from, to, xAt = null) {
   if (a > z || (a === z && p > q)) { [a, z] = [z, a]; [p, q] = [q, p] }
   const texts = [], rects = []; let n = 0
   for (const l of map.lines) {
+    if (skip?.has(l) && !l.items.includes(from?.k) && !l.items.includes(to?.k)) { n += l.items.length; continue }
     let text = '', prev = null; const cover = []
     for (const k of l.items) {
       const i = n++; if (i < a || i > z) continue
@@ -203,7 +228,22 @@ export function between(map, from, to, xAt = null) {
     if (text.trim()) texts.push(text)
     if (cover.length) { const c = hull(cover.map(c => ({ ...c, x0: Math.min(c.x0, c.x1), x1: Math.max(c.x0, c.x1) }))); if (c.x1 - c.x0 > 0.2) rects.push({ x: c.x0 / map.W, y: c.y0 / map.H, w: (c.x1 - c.x0) / map.W, h: (c.y1 - c.y0) / map.H }) }
   }
-  return { text: texts.join('\n').replace(/[ \t]+/g, ' ').trim(), rects }
+  return { text: texts.join('\n').replace(/[ \t]+/g, ' ').trim(), rects: apart(rects) }
+}
+/** No spot is painted twice (that would be a darker patch): the narrower of two overlapping strips gives up what the wider one already covers. */
+function apart(rects) {
+  const done = []
+  for (const r of [...rects].sort((a, b) => b.w - a.w)) {
+    let t = r.y, b = r.y + r.h
+    for (const o of done) {
+      if (r.x < o.x - r.w * 0.03 || r.x + r.w > o.x + o.w + r.w * 0.03) continue
+      const ot = o.y, ob = o.y + o.h; if (ob <= t || ot >= b) continue
+      if (ot <= t && ob >= b) { b = t; break }
+      if (ot <= t) t = ob; else if (ob >= b) b = ot
+    }
+    if (b - t > r.h * 0.12) done.push({ ...r, y: t, h: b - t, i: rects.indexOf(r) })
+  }
+  return done.sort((a, b) => a.i - b.i).map(({ i, ...r }) => r)
 }
 
 /** The pieces of a pdf.js text content as boxes, in page units (scale 1). Same order and count as the elements of the text layer. */
@@ -217,5 +257,11 @@ export function boxesOf(tc, vp1) {
     const rot = !!st.vertical || Math.abs(Math.atan2(b, a)) > 0.02
     out.push({ k: out.length, s: it.str, x0: e, x1: e + (it.width || 0), y0: f - asc, y1: f - asc + size, rot, rtl: it.dir === 'rtl' })
   }
+  // TeX hangs a root sign from its top: in the file it stands almost a line too high. Put it back beside the letter it belongs to.
+  out.forEach((b, i) => {
+    if (b.s.trim() !== '√' || b.rot) return
+    const n = out.slice(i + 1, i + 3).find(ink), h = hgt(b), dy = n ? n.y1 - b.y1 : 0
+    if (n && dy > h * 0.45 && dy < h * 1.2 && Math.abs(n.x0 - b.x1) < h * 0.4) { b.y0 += dy; b.y1 += dy; b.dy = dy }
+  })
   return out
 }
