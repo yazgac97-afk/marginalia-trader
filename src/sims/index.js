@@ -284,7 +284,7 @@ function buildTutor(getState, s) {
     history.push({ role: 'user', content })
     const out = bubble('assistant', '')
     ctrl = new AbortController(); send.textContent = 'Stop'
-    const system = 'You are a sharp, friendly trading-interview tutor inside the Marginalia Trader app. The user is working a live simulator from a Tradermath trainer; each message includes its exact current state. ' +
+    const system = 'You are a sharp, friendly trading-interview tutor inside the Marginalia app. The user is working a live simulator from a Tradermath trainer; each message includes its exact current state. ' +
       'Base every answer on those numbers, be concrete and concise, show calculations with LaTeX maths in $...$ or $$...$$, and never invent controls the simulator does not have. ' +
       (lang === 'tr' ? 'Answer in natural, fluent Turkish; keep standard finance terms (basis, carry, delta, gamma…) in English where Turkish traders use them.' : 'Answer in English.')
     try {

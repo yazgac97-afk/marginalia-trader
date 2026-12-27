@@ -1,6 +1,6 @@
 // Starts the PACKAGED desktop app (not the dev server) with an empty temporary profile and a synthetic book, and walks
 // through the things that depend on the real shell: window, import, zoom, panels, selection, simulator, keys, restart.
-// node tests/e2e/windows-app.mjs "Marginalia Trader/Marginalia Trader.exe"
+// node tests/e2e/windows-app.mjs "Marginalia/Marginalia.exe"
 import { _electron as electron } from '@playwright/test'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'

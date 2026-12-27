@@ -8,7 +8,7 @@ const DIST = path.join(__dirname, '..', 'dist')
 // 8.5: the same shell builds two apps — Marginalia, and Marginalia OneNote (edition set at build time)
 let EDITION = 'classic'
 try { EDITION = require('../package.json').edition || 'classic' } catch {}
-const APP_NAME = EDITION === 'onenote' ? 'Marginalia OneNote' : EDITION === 'tradermath' ? 'Marginalia Trader' : 'Marginalia'
+const APP_NAME = EDITION === 'onenote' ? 'Marginalia OneNote' : EDITION === 'tradermath' ? 'Marginalia' : 'Marginalia'
 // Marginalia Trader (formerly Tradermath Course) keeps its existing data folder, so books and notes stay where they are
 if (EDITION === 'tradermath') { try { app.setPath('userData', path.join(app.getPath('appData'), 'Tradermath Course')) } catch {} }
 // automated tests run in their own empty folder, never in the user's data

@@ -69,7 +69,7 @@ export function openKeyModal(onDone) {
 export function maybeWelcome() {
   if (settings.onboarded || hasKey()) return
   const m = modal({
-    title: TRADERMATH ? 'Welcome to Marginalia Trader' : 'Welcome to Marginalia',
+    title: TRADERMATH ? 'Welcome to Marginalia' : 'Welcome to Marginalia',
     wide: true,
     body: h('div', { class: 'welcome-modal' },
       h('p', {}, 'A reader for PDF, EPUB, MOBI, AZW3, DOCX and web articles — with an AI that can read with you.'),

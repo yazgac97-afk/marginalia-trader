@@ -6,4 +6,4 @@ const ED = import.meta.env?.VITE_EDITION
 export const EDITION = ED === 'onenote' ? 'onenote' : ED === 'tradermath' ? 'tradermath' : 'classic'
 export const ONENOTE = EDITION === 'onenote'
 export const TRADERMATH = EDITION === 'tradermath'
-export const APP_NAME = ONENOTE ? 'Marginalia OneNote' : TRADERMATH ? 'Marginalia Trader' : 'Marginalia'
+export const APP_NAME = ONENOTE ? 'Marginalia OneNote' : TRADERMATH ? 'Marginalia' : 'Marginalia'
